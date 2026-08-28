@@ -31,7 +31,10 @@ T1 共 16 个 idea，所需因子 vs 现有 DSL（backtest/dsl.py）能力：
 - ❌ **无**：总资产（TOTAL_ASSETS）、净资产（TOTAL_EQUITY）、经营现金流（NETCASH_OPERATE）
 
 **影响**：ROA（idea_013）、资产增长效应（idea_007）、FSCORE（idea_025，盈利/杠杆/现金流三项）**当前做不了**；B/M 账面价值可用 PB 代理绕过。
-**补齐**：akshare 有对应接口（`stock_balance_sheet_by_report_em` / `stock_cashflow_sheet_by_report_em`），与现有利润表采集同模式扩展即可。
+**补齐（2026-08-27 实测验证 ✅）**：接口现成可用，只是未接入采集——
+- `akshare.stock_balance_sheet_by_report_em(symbol='SH600000')` → 资产负债表 221 列，含 TOTAL_ASSETS（总资产）/TOTAL_EQUITY（净资产）/总负债，最新报告期 2026-06-30
+- `akshare.stock_cash_flow_sheet_by_report_em(symbol='SH600000')` → 现金流量表，含 NETCASH_OPERATE（经营现金流净额），最新 2026-06-30
+- 注意函数名是 `cash_flow`（不是 cashflow）
 
 ### 2.2 PIT 估值：覆盖错位 + 滞后
 
@@ -42,7 +45,7 @@ T1 共 16 个 idea，所需因子 vs 现有 DSL（backtest/dsl.py）能力：
 - 数据滞后：截至 2026-07-22（快照已到 08-27）
 
 **影响**：价值（006）、小盘（014）因子覆盖受限。
-**补齐**：扩采至 B1 全池 + 增量更新（数据源 akshare 百度估值，现有脚本 build_pit_valuation_panel.py 同模式）。
+**补齐（2026-08-27 实测验证 ✅）**：接口本身新鲜可用——实测 `stock_zh_valuation_baidu` 对 002074 返回 660 点、**最新到 2026-08-28（当天）**。本地滞后与覆盖缺口只是**采集范围与更新频率问题**：扩采至 B1 全池 + 加入每日增量更新即可。
 
 ### 2.3 个股成交量
 
