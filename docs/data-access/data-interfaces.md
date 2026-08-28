@@ -1,12 +1,12 @@
 # 数据访问接口字段字典（附录）
 
-> 本文件是 **Design 阶段产物 `docs/spec.md` 的附录**——层 1/2/3 全部接口与字段 schema 的唯一出处。
-> 设计决策、架构、CLI 命令面、必守规则、边界与验证见 [`docs/spec.md`](spec.md)；需求见 [`docs/intent.md`](intent.md)。
+> 本文件是 **Design 阶段产物 `docs/data-access/spec.md` 的附录**——层 1/2/3 全部接口与字段 schema 的唯一出处。
+> 设计决策、架构、CLI 命令面、必守规则、边界与验证见 [`docs/data-access/spec.md`](spec.md)；需求见 [`docs/data-access/intent.md`](intent.md)。
 > 状态：评审稿 v0.1，随 spec 定稿同步。
 
 ## 1. 需求（用户故事）
 
-> 需求清单已独立为 **Plan 阶段产物 [`docs/intent.md`](intent.md)**（含用户/约束/成功标准/非目标/验证方式）。本节保留用户故事摘要供对照；以 intent.md 为准。
+> 需求清单已独立为 **Plan 阶段产物 [`docs/data-access/intent.md`](intent.md)**（含用户/约束/成功标准/非目标/验证方式）。本节保留用户故事摘要供对照；以 intent.md 为准。
 
 本套接口由以下两个需求驱动抽象而来，可作为**其他分析需求的通用底座**（改参数即新需求）。
 

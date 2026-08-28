@@ -1,8 +1,8 @@
 # Spec — A 股数据访问接口（CLI 实现）
 
-> **Design 阶段产物 v0.1（评审稿）**。输入：`docs/intent.md`（Plan 产物，已确认）。
+> **Design 阶段产物 v0.1（评审稿）**。输入：`docs/data-access/intent.md`（Plan 产物，已确认）。
 > 本文件是施工图：设计决策、架构与数据流、CLI 命令面、必守规则、边界与验证。
-> **接口字段细节见附录 `docs/data-interfaces.md`**（层 1/2/3 全部接口与字段 schema 的唯一出处）。
+> **接口字段细节见附录 `docs/data-access/data-interfaces.md`**（层 1/2/3 全部接口与字段 schema 的唯一出处）。
 
 ## 1. 设计决策（定稿 intent §10 待定项）
 
@@ -75,7 +75,7 @@ tools stock-profile --code C [--dates n] [--blocks price,bars,news,financials,va
 
 ## 4. 接口契约（汇总）
 
-完整字段与出参结构见附录 `docs/data-interfaces.md`。本 spec 只列接口清单与调用映射：
+完整字段与出参结构见附录 `docs/data-access/data-interfaces.md`。本 spec 只列接口清单与调用映射：
 
 | 层 | ID | CLI 命令 | 对应 data-interfaces |
 |---|---|---|---|

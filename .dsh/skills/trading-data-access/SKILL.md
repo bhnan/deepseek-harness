@@ -3,7 +3,7 @@ name: trading-data-access
 description: >-
   指导 Agent 用仓库内的 tools CLI 只读访问 A 股盘后数据（大盘/板块/个股/组合/复盘/新闻/财报/估值），
   提供命令面、调用约定与典型工作流（周报、个股综合分析）。适用于任何需要"取数"做分析的任务——
-  优先走 tools，不裸读 data/ 文件。设计依据 docs/intent.md、docs/spec.md、docs/data-interfaces.md。
+  优先走 tools，不裸读 data/ 文件。设计依据 docs/data-access/intent.md、docs/data-access/spec.md、docs/data-access/data-interfaces.md。
 whenToUse: >-
   用户要求分析大盘/板块/个股/组合/信号、生成周报或月度趋势、查看某只股票的近期表现（价格/K线/新闻/财报/估值）、
   复盘汇总，或任何需要读取 A 股盘后数据的分析任务时。也适用于让 Agent 判断"这周市场怎么样"、

@@ -1,7 +1,7 @@
 # Intent — 回测工具化（T1 因子模板 + DSL 扩展 + 正式落盘）
 
-> **Plan 阶段产物（评审稿 v0.1）**。上游依据：`docs/t1-factor-gap.md`（缺口分析，已确认）、`docs/spec.md` §5"未来扩展"注记（本次正式启用 lab 写路径）。
-> 本需求与 `docs/intent.md`（数据访问接口，已交付）同源：把 backtest/ 模块能力工具化，让 Agent 能执行"验证一个 idea"的完整任务。
+> **Plan 阶段产物（评审稿 v0.1）**。上游依据：`docs/backtest-tools/t1-factor-gap.md`（缺口分析，已确认）、`docs/data-access/spec.md` §5"未来扩展"注记（本次正式启用 lab 写路径）。
+> 本需求与 `docs/data-access/intent.md`（数据访问接口，已交付）同源：把 backtest/ 模块能力工具化，让 Agent 能执行"验证一个 idea"的完整任务。
 
 ## 1. 背景与问题
 
@@ -15,7 +15,7 @@
 
 ## 2. 目标用户
 
-- **Agent**（headless / GUI 会话），个人服务器场景（同 `docs/intent.md`）。
+- **Agent**（headless / GUI 会话），个人服务器场景（同 `docs/data-access/intent.md`）。
 - 人通过对话间接使用（"验证一下 idea_005"）。
 
 ## 3. 核心需求
@@ -37,7 +37,7 @@
 
 ### 需求二：DSL 因子原语扩展 + 数据装载
 
-- DSL 新增 metric：`volatility(N)`、`high_gap(N)`、`pos_ratio(N)`、`volume_ratio(N)`、`beta(N)`、`resid_momentum(N)`（公式见 `docs/t1-factor-gap.md` §1）
+- DSL 新增 metric：`volatility(N)`、`high_gap(N)`、`pos_ratio(N)`、`volume_ratio(N)`、`beta(N)`、`resid_momentum(N)`（公式见 `docs/backtest-tools/t1-factor-gap.md` §1）
 - MarketData/AsOfView 装载：个股 **volume**（hfq.parquet 已有）、**市场序列**（beta/残差的回归输入，index_daily.parquet 已有）
 - 估值因子（pb/pe/mcap）：数据源用**百度股市通**（已拍板不自算）
 
@@ -71,7 +71,7 @@
 
 ## 6. 非目标（out of scope）
 
-- **T2 板块轮动模板 / T3 指数择时模板**：保留在 `docs/t1-factor-gap.md`，后续再说
+- **T2 板块轮动模板 / T3 指数择时模板**：保留在 `docs/backtest-tools/t1-factor-gap.md`，后续再说
 - **T4 事件 / T5 外部宏观 / T6 文本**：数据可得性未解
 - **ROA / 资产增长 / FSCORE**：需资产负债表+现金流量表采集（单独立项）
 - **估值自算**：已拍板用百度，不做

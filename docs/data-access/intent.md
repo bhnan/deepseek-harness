@@ -1,7 +1,7 @@
 # Intent — A 股数据访问接口
 
 > **Plan 阶段产物（评审稿 v0.1）**，供 Design（spec.md）输入。经提出者确认后进入设计；未确认项见 §10。
-> 本文件与接口契约（`docs/data-interfaces.md`，即 spec 雏形）分离管理：本文件管"做什么、怎么算做成"，后者管"接口长什么样"。
+> 本文件与接口契约（`docs/data-access/data-interfaces.md`，即 spec 雏形）分离管理：本文件管"做什么、怎么算做成"，后者管"接口长什么样"。
 
 ## 1. 背景与问题
 

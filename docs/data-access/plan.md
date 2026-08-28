@@ -1,6 +1,6 @@
 # Plan — A 股数据访问接口（tools/ CLI 实现计划）
 
-> **Build 阶段产物（v0.1，待批准）**。输入：`docs/intent.md`（需求）+ `docs/spec.md`（设计）。
+> **Build 阶段产物（v0.1，待批准）**。输入：`docs/data-access/intent.md`（需求）+ `docs/data-access/spec.md`（设计）。
 > **计划批准前不写任何实现代码**。批准后按 M1→M5 里程碑实施。
 
 ## 1. 范围与"不动"清单
