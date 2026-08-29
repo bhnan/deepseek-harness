@@ -16,7 +16,9 @@ class AsOfView:
     def __init__(self, day: pd.Timestamp, closes: pd.DataFrame, opens: pd.DataFrame,
                  financials: pd.DataFrame | None, access_log: list,
                  sector_closes: pd.DataFrame | None = None,
-                 sector_amounts: pd.DataFrame | None = None):
+                 sector_amounts: pd.DataFrame | None = None,
+                 volumes: pd.DataFrame | None = None,
+                 market_closes: pd.DataFrame | None = None):
         self._day = day
         self._closes = closes[closes.index <= day]   # 收盘价（NAV 计价）
         self._opens = opens[opens.index <= day]      # 开盘价（执行成交价）
@@ -25,6 +27,23 @@ class AsOfView:
         # 板块日线（板块轮动 DSL：sector_rank/sector_slope/amount_ratio/up_closes/drawdown_recovered）
         self._sector_closes = sector_closes[sector_closes.index <= day] if sector_closes is not None else None
         self._sector_amounts = sector_amounts[sector_amounts.index <= day] if sector_amounts is not None else None
+        # 个股成交量（量价因子 volume_ratio）与市场序列（beta/resid_momentum 回归输入）
+        self._volumes = volumes[volumes.index <= day] if volumes is not None else None
+        self._market_closes = market_closes[market_closes.index <= day] if market_closes is not None else None
+
+    def volumes(self) -> pd.DataFrame | None:
+        """index ≤ day 的成交量（date × symbol）；未装载返回 None。"""
+        if self._volumes is None:
+            return None
+        self._log.append(("volumes", self._day, self._day))
+        return self._volumes
+
+    def market_prices(self) -> pd.DataFrame | None:
+        """index ≤ day 的市场/基准收盘（date × code）；未装载返回 None。"""
+        if self._market_closes is None:
+            return None
+        self._log.append(("market_prices", self._day, self._day))
+        return self._market_closes
 
     @property
     def day(self) -> pd.Timestamp:
@@ -77,23 +96,30 @@ class MarketData:
     def __init__(self, closes: pd.DataFrame, opens: pd.DataFrame | None = None,
                  financials: pd.DataFrame | None = None,
                  sector_closes: pd.DataFrame | None = None,
-                 sector_amounts: pd.DataFrame | None = None):
+                 sector_amounts: pd.DataFrame | None = None,
+                 volumes: pd.DataFrame | None = None,
+                 market_closes: pd.DataFrame | None = None):
         """
         closes: 收盘价 DataFrame，index=交易日（升序 DatetimeIndex），columns=股票代码（hfq）
         opens:  开盘价 DataFrame（执行成交价），缺省时回退 closes（简化测试用）
         financials: DataFrame，columns 至少含 [symbol, report_period, notice_date, ...字段]
         sector_closes/sector_amounts: 板块日线（date × sector_id），板块轮动 DSL 用，可选
+        volumes: 个股成交量（date × symbol），量价因子 volume_ratio 用，可选
+        market_closes: 市场/基准收盘（date × code，通常单列），beta/resid_momentum 用，可选
         """
         self.closes = closes.sort_index()
         self.opens = opens.sort_index() if opens is not None else self.closes.copy()
         self.financials = financials
         self.sector_closes = sector_closes.sort_index() if sector_closes is not None else None
         self.sector_amounts = sector_amounts.sort_index() if sector_amounts is not None else None
+        self.volumes = volumes.sort_index() if volumes is not None else None
+        self.market_closes = market_closes.sort_index() if market_closes is not None else None
         self._log: list[tuple] = []
 
     def as_of(self, day: pd.Timestamp) -> AsOfView:
         return AsOfView(day, self.closes, self.opens, self.financials, self._log,
-                        self.sector_closes, self.sector_amounts)
+                        self.sector_closes, self.sector_amounts,
+                        self.volumes, self.market_closes)
 
     def access_log(self) -> list[tuple]:
         return list(self._log)
