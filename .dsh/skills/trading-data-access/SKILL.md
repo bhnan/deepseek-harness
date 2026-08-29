@@ -66,6 +66,14 @@ tools review-digest [--dates N|--start D --end D]
 tools stock-profile --code C [--dates N] [--blocks price,bars,news,financials,valuation,snapshot]
 ```
 
+### 回测（T1 因子模板，写 lab/runs 需 save=true）
+```bash
+tools backtest-factor --factor '<json>' [--rebalance daily|weekly|monthly] [--top-n N] \
+    [--order desc|asc] [--universe b1|代码列表] [--pos-filter] [--filter '<json>'] \
+    [--start D --end D] [--in-sample-end D] [--benchmark sh000905] \
+    [--experiment-id ID] [--save]
+```
+
 `--view` 示例：
 - 指数：`{"type":"index","symbols":["sh000001"]}`
 - 板块：`{"type":"sector","symbols":["801010"]}`
@@ -92,6 +100,20 @@ tools stock-news --code sz002074 -n 5
 tools financials --code sz002074
 tools valuation --code sz002074 -n 5
 ```
+
+### 因子回测 / idea 验证（T1 横截面因子）
+```bash
+# 试算（不落盘）：20 日动量 Top5，月度调仓，基准中证500
+tools backtest-factor --factor '{"metric":"return","args":{"window":20}}' \
+    --rebalance monthly --top-n 5 --order desc --benchmark sh000905
+# 反转 = 同因子 + 升序：--order asc
+# 波动率/52周高点/一致性/量比/beta/残差动量：换 metric 即可
+#   volatility(N) / high_gap(N) / pos_ratio(N) / volume_ratio(N) / beta(N) / resid_momentum(N)
+# 正式落盘（写 lab/runs + lab/evaluations，不可变）：
+tools backtest-factor --factor '...' --save --experiment-id idea_005
+```
+流程：因子 DSL → 排序 TopN → 引擎执行（t+1 开盘/涨跌停/停牌/T+1 护栏）→ 统计（年化/超额/夏普/回撤/月度超额t/样本内外）→ 结论。
+结论判读：超额显著为正 → 支持假设；超额为负或不显著 → 拒绝/存疑；护栏任一 false → 结果作废。
 
 ### 组合/信号候选
 ```bash
