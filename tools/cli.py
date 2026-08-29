@@ -89,6 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--universe", default="b1", help="b1 或逗号分隔代码")
     sp.add_argument("--pos-filter", action="store_true", help="只持因子值>0")
     sp.add_argument("--filter", help="可选 DSL 布尔筛选 JSON")
+    sp.add_argument("--start", help="回测区间起点 YYYY-MM-DD")
+    sp.add_argument("--end", help="回测区间终点 YYYY-MM-DD")
     sp.add_argument("--in-sample-end", help="样本内外分段截止 YYYY-MM-DD")
     sp.add_argument("--benchmark", default="sh000905")
     sp.add_argument("--experiment-id", default="adhoc")
