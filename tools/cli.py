@@ -80,6 +80,22 @@ def build_parser() -> argparse.ArgumentParser:
     _add_date_args(sp)
     sp.add_argument("--blocks", help="逗号分隔: price,bars,news,financials,valuation,snapshot（缺省全 5 块+snapshot）")
 
+    # 回测（T1 因子模板）
+    sp = sub.add_parser("backtest-factor", help="T1 个股横截面因子模板回测")
+    sp.add_argument("--factor", required=True, help='因子 JSON: {"metric": "...", "args": {...}}')
+    sp.add_argument("--rebalance", choices=["daily", "weekly", "monthly"], default="monthly")
+    sp.add_argument("--top-n", type=int, default=5)
+    sp.add_argument("--order", choices=["desc", "asc"], default="desc", help="desc=动量 asc=反转")
+    sp.add_argument("--universe", default="b1", help="b1 或逗号分隔代码")
+    sp.add_argument("--pos-filter", action="store_true", help="只持因子值>0")
+    sp.add_argument("--filter", help="可选 DSL 布尔筛选 JSON")
+    sp.add_argument("--start", help="回测区间起点 YYYY-MM-DD")
+    sp.add_argument("--end", help="回测区间终点 YYYY-MM-DD")
+    sp.add_argument("--in-sample-end", help="样本内外分段截止 YYYY-MM-DD")
+    sp.add_argument("--benchmark", default="sh000905")
+    sp.add_argument("--experiment-id", default="adhoc")
+    sp.add_argument("--save", action="store_true", help="正式落盘 lab/runs + lab/evaluations")
+
     return p
 
 
@@ -160,6 +176,15 @@ def dispatch(args) -> dict:
         from tools.series import stock_profile
 
         return stock_profile(args.code, _dates_from_args(args), blocks=args.blocks)
+    if args.cmd == "backtest-factor":
+        from tools.backtest_factor import run_backtest
+
+        return run_backtest(
+            args.factor, rebalance=args.rebalance, top_n=args.top_n, order=args.order,
+            universe=args.universe, pos_filter=args.pos_filter,
+            filter_expr=args.filter, start=args.start, end=args.end,
+            in_sample_end=args.in_sample_end, benchmark=args.benchmark,
+            save=args.save, experiment_id=args.experiment_id)
     raise ValueError(f"unknown command: {args.cmd}")
 
 

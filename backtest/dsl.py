@@ -20,7 +20,9 @@ import pandas as pd
 
 ALLOWED_METRICS = {"return", "ma_ratio", "rank", "notice_date",
                    "sector_rank", "sector_slope", "amount_ratio", "up_closes",
-                   "drawdown_recovered", "slope_decay", "slope_repair"}
+                   "drawdown_recovered", "slope_decay", "slope_repair",
+                   "volatility", "high_gap", "pos_ratio", "volume_ratio",
+                   "beta", "resid_momentum"}
 ALLOWED_OPS = {">", "<", ">=", "<=", "==", "!=", "cross_above", "cross_below"}
 
 
@@ -103,7 +105,78 @@ def _leaf_value(expression: dict, view, symbol: str, universe: list[str]) -> flo
         if not field:
             raise DSLValidationError("notice_date 需要 args.field")
         return 1.0 if view.financials(symbol, field) is not None else 0.0
+    # ---- T1 因子原语（docs/backtest-tools/spec.md §3）----
+    if metric in ("volatility", "high_gap", "pos_ratio"):
+        if metric == "high_gap":
+            # 近 N 日含当日：只需 N 个点
+            if len(series) < window:
+                return float("nan")
+            seg = series.iloc[-window:]
+            hi = float(seg.max())
+            return float(series.iloc[-1] / hi - 1.0) if hi else float("nan")
+        if len(series) < window + 1:
+            return float("nan")
+        if metric == "volatility":
+            return float(series.pct_change().iloc[-window:].std(ddof=0))
+        rets = series.pct_change().iloc[-window:]
+        return float((rets > 0).sum() / window)
+    if metric == "volume_ratio":
+        vols = view.volumes()
+        if vols is None or symbol not in vols.columns:
+            return float("nan")
+        v = vols[symbol].dropna()
+        if len(v) < window * 4:
+            return float("nan")
+        recent = float(v.iloc[-window:].mean())
+        base = float(v.iloc[-window * 4:].mean())
+        return recent / base if base else float("nan")
+    if metric in ("beta", "resid_momentum"):
+        mkt = view.market_prices()
+        if mkt is None or mkt.empty:
+            return float("nan")
+        m = mkt.iloc[:, 0].dropna()
+        idx = s_index = series.index.intersection(m.index)
+        if len(idx) < window + 1:
+            return float("nan")
+        ri = series.loc[idx].pct_change().iloc[-window:]
+        rm = m.loc[idx].pct_change().iloc[-window:]
+        pair = pd.concat([ri, rm], axis=1).dropna()
+        if len(pair) < 2:
+            return float("nan")
+        mean_i, mean_m = float(pair.iloc[:, 0].mean()), float(pair.iloc[:, 1].mean())
+        var_m = float(((pair.iloc[:, 1] - mean_m) ** 2).mean())
+        if var_m == 0:
+            return float("nan")
+        beta_v = float(((pair.iloc[:, 0] - mean_i) * (pair.iloc[:, 1] - mean_m)).mean() / var_m)
+        if metric == "beta":
+            return beta_v
+        eps = pair.iloc[:, 0] - beta_v * pair.iloc[:, 1]
+        return float((1 + eps).prod() - 1.0)
     raise DSLValidationError(f"未知 metric: {metric}")
+
+
+def factor_value(expression: dict, view, symbol: str,
+                 universe: list[str] | None = None) -> float:
+    """因子值求值（排序用）：叶子 {metric, args}，无 op/value。NaN = 历史不足/数据缺失。
+
+    与 evaluate 的区别：evaluate 返回布尔（比较语义）；本函数返回数值（横截面排序语义）。
+    """
+    if not isinstance(expression, dict) or "operator" in expression:
+        raise DSLValidationError("factor_value 只接受叶子 {metric, args}")
+    metric = expression.get("metric")
+    if metric not in ALLOWED_METRICS:
+        raise DSLValidationError(f"未知 metric: {metric}")
+    args = expression.get("args") or {}
+    window = args.get("window")
+    if window is not None and (not isinstance(window, (int, float))
+                               or window <= 0 or window != int(window)):
+        raise DSLValidationError(f"window 必须为正整数: {window}")
+    for k in ("fast", "slow"):
+        if k in args:
+            v = args[k]
+            if not isinstance(v, (int, float)) or v <= 0 or v != int(v):
+                raise DSLValidationError(f"{k} 必须为正整数: {v}")
+    return _leaf_value(expression, view, symbol, universe)
 
 
 def _sector_leaf_value(expression: dict, view, symbol: str) -> float:

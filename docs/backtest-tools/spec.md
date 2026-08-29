@@ -101,7 +101,8 @@ Agent → trading_backtest_factor 工具 / tools backtest-factor（CLI）
   - `resolved_config`：完整入参快照（factor/universe/rebalance/top_n/order/period/benchmark/pos_filter）
   - `guardrails`：engine 三项盖章原样
 - **evaluation**（`lab/evaluations/eval_YYYYMMDD_HHMM.json`，对齐 `evaluation.json`）：
-  - `metrics`：`{annual_return, excess_return, sharpe, max_drawdown}` 必填 + `monthly_t`、样本内外分段进 `segments_result`
+  - `metrics`：`{annual_return, excess_return, sharpe, max_drawdown}` 必填 + `monthly_t` 进 `metrics` 扩展、样本内外分段进 `segments_result`
+  - `plan.segments`：schema 枚举限 `["year"]`（时间分段），样本内外放 `segments_result.in_sample/out_sample`
 - 写入走 `lifecycle/store.py`（不可变 + schema 校验）；id 冲突 → 拒绝并提示
 
 ## 7. trading-tools 注册
