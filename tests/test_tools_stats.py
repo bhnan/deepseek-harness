@@ -41,9 +41,9 @@ class StatsGolden(unittest.TestCase):
         r = monthly_excess_t(es, eb)
         self.assertIsNotNone(r)
         self.assertEqual(r["n"], 3)
-        # d = [5%, -5%, 5%] → mean = 1.6667%，sd(ddof=1) = 0.07071 → t = 0.4082
+        # d = [5%, -5%, 5%] → mean = 1.6667%，sd(ddof=1) = 0.057735 → t = 0.5
         self.assertAlmostEqual(r["mean_monthly_excess"], 0.05 / 3, places=8)
-        self.assertAlmostEqual(r["t"], 0.40825, places=3)
+        self.assertAlmostEqual(r["t"], 0.5, places=6)
 
 
 class SummarizeGolden(unittest.TestCase):
