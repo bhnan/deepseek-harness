@@ -66,9 +66,12 @@ def main() -> int:
     ap.add_argument("--sleep", type=float, default=0.6, help="调用间隔秒（限速）")
     ap.add_argument("--limit", type=int, default=0, help="只处理前 N 只（冒烟用，0=全部）")
     ap.add_argument("--symbols", help="逗号分隔指定股票（如 sz002074,sh601398），优先于 --limit")
+    ap.add_argument("--symbols-file", help="从 JSON 清单读股票（如 data/reference/all_a_codes.json，全市场）")
     args = ap.parse_args()
 
     pool = b1_pool()
+    if args.symbols_file:
+        pool = sorted(set(json.loads(Path(args.symbols_file).read_text(encoding="utf-8"))["symbols"]))
     if args.symbols:
         want = {s.strip() for s in args.symbols.split(",") if s.strip()}
         pool = [s for s in pool if s in want] or sorted(want)

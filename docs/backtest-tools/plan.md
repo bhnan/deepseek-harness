@@ -83,3 +83,16 @@ scripts/collect_valuation_pool.py  # 估值扩采 B1 全池 + 增量（断点续
 ## 8. 待批准
 
 文件清单、里程碑顺序、关键实现决策、验证方案、风险对策——批准后从 M1 开始。
+
+## 9. 追加（M6，2026-08-27 批准：全市场数据底座）
+
+用户确认一次性采集全市场（~5,400 只，含北交所；退市股不管；无每日增量）：
+
+| 任务 | 脚本 | 源 | 预计 |
+|---|---|---|---|
+| M6a 全市场名单 | 生成 `data/reference/all_a_codes.json` | stock_info_a_code_name | 秒级 |
+| M6b 全市场日线 | `scripts/collect_daily_all.py`（fetch_daily + 独立进度文件，不动 b1_state） | 新浪 | ~2-3h |
+| M6c 三大报表 | `scripts/collect_financial_sheets_all.py`（利润/资产负债/现金流，断点续传） | 东财 | ~5-9h |
+| M6d 全市场估值 | `collect_valuation_pool.py --symbols-file`（复用既有） | 百度 | ~4-9h（等 B1 估值任务完成后再跑，避免同源限速） |
+
+M6b/M6c 并行（不同源），M6d 在 B1 估值任务完成后启动。各自断点续传+失败清单，中断重跑即可恢复。
