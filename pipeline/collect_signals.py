@@ -64,6 +64,48 @@ def load_latest_scan(strategy_id: str) -> dict:
     return {}
 
 
+def _patch_from_spot(trading_date: str, covered: list[str],
+                     hfq_cols: pd.Index) -> pd.Series | None:
+    """用 a_spot.json 的最新价补充 closes 缺失的 trading_date 行.
+
+    a_spot.json 的代码格式为 sh603823/sz300274（含前缀），与 covered symbol 一致。
+    返回可添加为新行的 pd.Series（index=covered symbol，value=收盘价），
+    hfq 已有值的符号原样保留（NaN 表示该股无 spot 数据）。
+    """
+    import json as _json
+    from pathlib import Path
+    spot_path = DATA_ROOT / "market" / trading_date[:10] / "a_spot.json"
+    if not spot_path.exists():
+        return None
+    try:
+        spot = _json.loads(spot_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    # 构建 symbol → 最新价 的映射（a_spot 代码格式为 sh603823，与 covered 一致）
+    price_map: dict[str, float] = {}
+    for s in spot.get("data", {}).get("stocks", []):
+        code = str(s.get("代码", ""))
+        price = s.get("最新价")
+        if code and price is not None and float(price) > 0:
+            price_map[code] = float(price)
+    if not price_map:
+        return None
+    # 为每个 covered symbol 取值
+    row: dict[str, float] = {}
+    any_val = False
+    for sym in covered:
+        if sym not in hfq_cols:
+            continue
+        if sym in price_map:
+            row[sym] = price_map[sym]
+            any_val = True
+    if not any_val:
+        return None
+    ts = pd.Timestamp(trading_date)
+    s = pd.Series(row, name=ts, dtype="float32")
+    return s
+
+
 def list_strategies() -> list[dict]:
     """读取 lab/strategies 注册表，返回 [{strategy_id, strategy_name, version, has_dsl, signal_type, path}]。"""
     if not STRATEGIES_INDEX.exists():
@@ -354,6 +396,22 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
     pe_ttm_wide = labdata.load_pe_ttm_wide(covered, start=start, end=end.strftime("%Y-%m-%d"))
     fscore_wide = labdata.load_fscore_wide(covered, start=start, end=end.strftime("%Y-%m-%d"))
 
+    # 补丁：如果 hfq parquet 尚未覆盖 trading_date（非 B1 股票），用 a_spot.json 最新价补充
+    ts_td = pd.Timestamp(trading_date)
+    needs_patch = True
+    if ts_td in closes.index:
+        last_row = closes.loc[ts_td]
+        nan_ratio = last_row.isna().sum() / max(len(last_row), 1)
+        needs_patch = nan_ratio > 0.3   # >30% NaN → 需补
+    if needs_patch:
+        spot_patch = _patch_from_spot(trading_date, covered, closes.columns)
+        if spot_patch is not None:
+            if ts_td in closes.index:
+                closes.loc[ts_td] = closes.loc[ts_td].fillna(spot_patch)
+            else:
+                closes = pd.concat([closes, spot_patch.to_frame().T]).sort_index()
+            print(f"    [scan] closes patch: 用 a_spot 补充 {trading_date} ({spot_patch.dropna().shape[0]} 只)")
+
     md = MarketData(closes, opens, volumes=volumes, market_closes=market,
                     pe_ttm_panel=pe_ttm_wide, fscore_panel=fscore_wide)
 
@@ -432,23 +490,46 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
                      "weight": r["value"]} for r in picks]
 
     # 当日表现（top10 等权涨跌 %）
+    # 优先从 a_spot 的 涨跌幅 获取（避免 hfq 复权价与 a_spot 原始价不可比）
     change_pct = None
-    pos = closes.index.get_loc(as_of_day)
-    if pos > 0:
-        prev_day = closes.index[pos - 1]
-        vals = []
+    spot_chg_map: dict[str, float] = {}
+    if spot_path.exists():
+        try:
+            import json as _json2
+            spot2 = _json2.loads(spot_path.read_text(encoding="utf-8"))
+            for s in spot2.get("data", {}).get("stocks", []):
+                code = str(s.get("代码", ""))
+                chg = s.get("涨跌幅")
+                if code and chg is not None:
+                    spot_chg_map[code] = float(chg)
+        except Exception:
+            pass
+    if spot_chg_map:
+        vals2 = []
         for p in picks:
             sym = p["symbol"]
-            if sym in closes.columns:
-                cur = float(closes.loc[as_of_day, sym])
-                prev = float(closes.loc[prev_day, sym])
-                if prev and prev > 0 and not (isinstance(cur, float) and (math.isnan(cur) or math.isinf(cur))):
-                    vals.append(cur / prev - 1.0)
-        if vals:
-            import math as m2
-            avg = float(pd.Series(vals).mean())
-            if not m2.isnan(avg) and not m2.isinf(avg):
-                change_pct = round(avg * 100, 2)
+            if sym in spot_chg_map:
+                vals2.append(spot_chg_map[sym])
+        if vals2:
+            change_pct = round(float(pd.Series(vals2).mean()), 2)
+    if change_pct is None:
+        # fallback: hfq 倒退
+        pos = closes.index.get_loc(as_of_day)
+        if pos > 0:
+            prev_day = closes.index[pos - 1]
+            vals = []
+            for p in picks:
+                sym = p["symbol"]
+                if sym in closes.columns:
+                    cur = float(closes.loc[as_of_day, sym])
+                    prev = float(closes.loc[prev_day, sym])
+                    if prev and prev > 0 and not (isinstance(cur, float) and (math.isnan(cur) or math.isinf(cur))):
+                        vals.append(cur / prev - 1.0)
+            if vals:
+                import math as m2
+                avg = float(pd.Series(vals).mean())
+                if not m2.isnan(avg) and not m2.isinf(avg):
+                    change_pct = round(avg * 100, 2)
 
     # 构建人类可读的 note
     args_str = ", ".join(f"{k}={v}" for k, v in sorted(args.items())) or "无参"

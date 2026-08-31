@@ -53,6 +53,11 @@ def main(trading_date: str | None = None) -> dict:
         ("tracking_grade", lambda: str(_grade())),
         ("b1_update", lambda: f"updated={_b1(day)}"),
     ]
+    # 全市场日线增量（非 B1 股票补充当日数据；fetch_daily 自带跳过已含当天）
+    try:
+        steps.append(("all_daily", lambda: str(_all_daily(day))))
+    except Exception:
+        pass
     # 按需子集行情（watchlist + signals 成分；依赖 a_spot 与 signals.json 已落盘）
     try:
         from pipeline.collect_market import collect_quotes_subset
@@ -93,6 +98,31 @@ def _grade():
 def _b1(day):
     from pipeline.b1 import update
     return update(day)
+
+
+def _all_daily(day):
+    """全市场日线增量（5550 只）。fetch_daily 自带跳过已含当天数据，仅真正缺数据的才拉取。
+
+    首次运行（如周末缺口）耗时较长（~25 分钟），后续日常仅几十秒。
+    """
+    import time
+    from pipeline.collect_stock import fetch_daily
+    from tools import labdata
+
+    symbols = labdata.all_pool()
+    count_fetched = 0
+    failed = []
+    for i, s in enumerate(symbols):
+        try:
+            fetch_daily(s, adjust="hfq")
+            count_fetched += 1
+        except Exception as e:
+            failed.append(s)
+            if i % 200 == 0 and i > 0:
+                print(f"  [all_daily] {i}/{len(symbols)} 完成 {count_fetched} 失败 {len(failed)}")
+        time.sleep(0.3)  # 新浪限速
+    print(f"  [all_daily] 完成 {len(symbols)} 只，成功 {count_fetched} 失败 {len(failed)}")
+    return {"checked": len(symbols), "failed": len(failed)}
 
 
 if __name__ == "__main__":
