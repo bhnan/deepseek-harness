@@ -96,6 +96,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--experiment-id", default="adhoc")
     sp.add_argument("--save", action="store_true", help="正式落盘 lab/runs + lab/evaluations")
 
+    # lab-sync（实验室生命周期同步）
+    sp = sub.add_parser("lab-sync", help="回测结果 → 实验室生命周期同步（Idea/Signal/Experiment/Run/Evaluation/Conclusion）")
+    sp.add_argument("action_name", help="子动作: backtest|idea|signal|experiment|run|evaluation|conclusion")
+    sp.add_argument("primary_id", nargs="?", help="主 id（idea_id / signal_id / experiment_id）")
+    sp.add_argument("secondary_id", nargs="?", help="次 id（仅 conclusion 需要 experiment_id）")
+    sp.add_argument("--data", required=True, help="JSON 参数（所有信息放这里）")
+
     return p
 
 
@@ -185,6 +192,17 @@ def dispatch(args) -> dict:
             filter_expr=args.filter, start=args.start, end=args.end,
             in_sample_end=args.in_sample_end, benchmark=args.benchmark,
             save=args.save, experiment_id=args.experiment_id)
+    if args.cmd == "lab-sync":
+        from tools.lab_sync import build_parser as lab_sync_parser, dispatch_cmd
+
+        lab_args_list = [args.action_name]
+        if args.primary_id:
+            lab_args_list.append(args.primary_id)
+        if args.secondary_id:
+            lab_args_list.append(args.secondary_id)
+        lab_args_list.extend(["--data", args.data])
+        lab_parsed = lab_sync_parser().parse_args(lab_args_list)
+        return dispatch_cmd(lab_parsed)
     raise ValueError(f"unknown command: {args.cmd}")
 
 

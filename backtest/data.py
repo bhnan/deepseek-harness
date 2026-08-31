@@ -18,18 +18,24 @@ class AsOfView:
                  sector_closes: pd.DataFrame | None = None,
                  sector_amounts: pd.DataFrame | None = None,
                  volumes: pd.DataFrame | None = None,
-                 market_closes: pd.DataFrame | None = None):
+                 market_closes: pd.DataFrame | None = None,
+                 pe_ttm_panel: pd.DataFrame | None = None,
+                 fscore_panel: pd.DataFrame | None = None):
         self._day = day
-        self._closes = closes[closes.index <= day]   # 收盘价（NAV 计价）
-        self._opens = opens[opens.index <= day]      # 开盘价（执行成交价）
+        self._closes = closes[closes.index <= day]
+        self._opens = opens[opens.index <= day]
         self._financials = financials
         self._log = access_log
-        # 板块日线（板块轮动 DSL：sector_rank/sector_slope/amount_ratio/up_closes/drawdown_recovered）
         self._sector_closes = sector_closes[sector_closes.index <= day] if sector_closes is not None else None
         self._sector_amounts = sector_amounts[sector_amounts.index <= day] if sector_amounts is not None else None
-        # 个股成交量（量价因子 volume_ratio）与市场序列（beta/resid_momentum 回归输入）
         self._volumes = volumes[volumes.index <= day] if volumes is not None else None
         self._market_closes = market_closes[market_closes.index <= day] if market_closes is not None else None
+        self._pe_ttm_panel = pe_ttm_panel
+        if pe_ttm_panel is not None:
+            self._pe_ttm_panel = pe_ttm_panel[pe_ttm_panel.index <= day]
+        self._fscore_panel = fscore_panel
+        if fscore_panel is not None:
+            self._fscore_panel = fscore_panel[fscore_panel.index <= day]
 
     def volumes(self) -> pd.DataFrame | None:
         """index ≤ day 的成交量（date × symbol）；未装载返回 None。"""
@@ -89,6 +95,25 @@ class AsOfView:
         latest = rows.sort_values("notice_date").iloc[-1]
         return float(latest[field])
 
+    def pe_ttm(self, symbol: str) -> float | None:
+        """该股票截至决策日的最新 PE_TTM（宽表直接索引，快速）。"""
+        if self._pe_ttm_panel is None or symbol not in self._pe_ttm_panel.columns:
+            return None
+        # 决策日 ≤ 最新披露日：直接末值（宽表已 ffill 且裁剪到 ≤ day）
+        series = self._pe_ttm_panel[symbol].dropna()
+        if series.empty:
+            return None
+        return float(series.iloc[-1])
+
+    def fscore(self, symbol: str) -> float | None:
+        """该股票截至决策日的最新 FSCORE。"""
+        if self._fscore_panel is None or symbol not in self._fscore_panel.columns:
+            return None
+        series = self._fscore_panel[symbol].dropna()
+        if series.empty:
+            return None
+        return float(series.iloc[-1])
+
 
 class MarketData:
     """回测数据容器。策略代码永远接触不到本对象——engine 只把 AsOfView 交给策略。"""
@@ -98,15 +123,9 @@ class MarketData:
                  sector_closes: pd.DataFrame | None = None,
                  sector_amounts: pd.DataFrame | None = None,
                  volumes: pd.DataFrame | None = None,
-                 market_closes: pd.DataFrame | None = None):
-        """
-        closes: 收盘价 DataFrame，index=交易日（升序 DatetimeIndex），columns=股票代码（hfq）
-        opens:  开盘价 DataFrame（执行成交价），缺省时回退 closes（简化测试用）
-        financials: DataFrame，columns 至少含 [symbol, report_period, notice_date, ...字段]
-        sector_closes/sector_amounts: 板块日线（date × sector_id），板块轮动 DSL 用，可选
-        volumes: 个股成交量（date × symbol），量价因子 volume_ratio 用，可选
-        market_closes: 市场/基准收盘（date × code，通常单列），beta/resid_momentum 用，可选
-        """
+                 market_closes: pd.DataFrame | None = None,
+                 pe_ttm_panel: pd.DataFrame | None = None,
+                 fscore_panel: pd.DataFrame | None = None):
         self.closes = closes.sort_index()
         self.opens = opens.sort_index() if opens is not None else self.closes.copy()
         self.financials = financials
@@ -114,12 +133,15 @@ class MarketData:
         self.sector_amounts = sector_amounts.sort_index() if sector_amounts is not None else None
         self.volumes = volumes.sort_index() if volumes is not None else None
         self.market_closes = market_closes.sort_index() if market_closes is not None else None
+        self.pe_ttm_panel = pe_ttm_panel.sort_index() if pe_ttm_panel is not None else None
+        self.fscore_panel = fscore_panel.sort_index() if fscore_panel is not None else None
         self._log: list[tuple] = []
 
     def as_of(self, day: pd.Timestamp) -> AsOfView:
         return AsOfView(day, self.closes, self.opens, self.financials, self._log,
                         self.sector_closes, self.sector_amounts,
-                        self.volumes, self.market_closes)
+                        self.volumes, self.market_closes,
+                        self.pe_ttm_panel, self.fscore_panel)
 
     def access_log(self) -> list[tuple]:
         return list(self._log)

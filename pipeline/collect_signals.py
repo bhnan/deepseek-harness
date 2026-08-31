@@ -10,7 +10,12 @@ v1（DSL 接入）：
 import json
 from pathlib import Path
 
-from .io import write_asset
+import pandas as pd
+
+from .io import DATA_ROOT, write_asset
+from .track_portfolio import (rebalance_due, trading_calendar,
+                              load_latest_holdings_file, update_nav,
+                              update as update_strategy_folio)
 
 LAB_ROOT = Path(__file__).resolve().parent.parent / "lab"
 STRATEGIES_INDEX = LAB_ROOT / "strategies" / "index.json"
@@ -24,7 +29,7 @@ DEFAULT_PAIRING = {"emit_top_k": 3, "cooldown_days": 5,
 
 
 def list_strategies() -> list[dict]:
-    """读取 lab/strategies 注册表，返回 [{strategy_id, strategy_name, version, has_dsl, path}]。"""
+    """读取 lab/strategies 注册表，返回 [{strategy_id, strategy_name, version, has_dsl, signal_type, path}]。"""
     if not STRATEGIES_INDEX.exists():
         return []
     ids = json.loads(STRATEGIES_INDEX.read_text(encoding="utf-8")).get("strategies", [])
@@ -41,7 +46,8 @@ def list_strategies() -> list[dict]:
             "strategy_id": sid,
             "strategy_name": sj.get("strategy_schema", {}).get("identity", {}).get("name", sid) if sj else sid,
             "version": latest,
-            "has_dsl": bool(sj and sj.get("expression")),
+            "has_dsl": bool(sj and (sj.get("expression") or sj.get("signal_type") == "factor_ranking")),
+            "signal_type": (sj or {}).get("signal_type", "sector_rotation"),
             "definition": sj,
         })
     return out
@@ -262,6 +268,173 @@ def run_sector_rotation_scan(defn: dict, trading_date: str) -> dict:
     return derived
 
 
+def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
+    """个股因子策略扫描：基于 factor_signal 配置，对目标池横截面排序。
+
+    目标池由 defn.universe.type 决定：all_a_shares（默认）或 b1_pool。
+
+    返回 derived（constituents/change_pct/signal_note/dsl_rules）。
+    """
+    import pandas as pd
+
+    from backtest.data import MarketData
+    from backtest.dsl import _leaf_value, validate
+
+    factor = defn.get("factor_signal")
+    if not factor:
+        return {"signal_note": "signal_type=factor_ranking 但缺 factor_signal 配置", "dsl_status": "error"}
+
+    metric = factor.get("metric", "pe_ttm")
+    args = factor.get("args", {})
+    order = factor.get("order", "asc")
+    top_n = factor.get("top_n", 10)
+    filt = factor.get("filter")
+
+    # 目标池：策略 universe.type
+    from tools import labdata
+    utype = defn.get("strategy_schema", {}).get("universe", {}).get("type", "all_a_shares")
+    if utype == "b1_pool":
+        symbols = labdata.b1_pool()
+        pool_label = f"B1 池"
+    else:
+        symbols = labdata.all_pool()
+        pool_label = "全A股"
+    print(f"    [scan] pool={pool_label} ({len(symbols)} stocks), metric={metric}")
+
+    # 只加载最近 ~60 自然日（5日因子足够；避免全量 5200 交易日内存爆炸）
+    from datetime import timedelta
+    end = pd.Timestamp(trading_date)
+    start = (end - timedelta(days=60)).strftime("%Y-%m-%d")
+    try:
+        closes, opens, volumes, covered = labdata.load_universe(
+            symbols, start=start, end=end.strftime("%Y-%m-%d"), pre_days=0)
+    except Exception as e:
+        return {"signal_note": f"数据装载失败: {e}", "dsl_status": "error"}
+    market = None
+    try:
+        market = labdata.load_market_closes()
+    except Exception:
+        pass
+    pe_ttm_wide = labdata.load_pe_ttm_wide(covered, start=start, end=end.strftime("%Y-%m-%d"))
+    fscore_wide = labdata.load_fscore_wide(covered, start=start, end=end.strftime("%Y-%m-%d"))
+
+    md = MarketData(closes, opens, volumes=volumes, market_closes=market,
+                    pe_ttm_panel=pe_ttm_wide, fscore_panel=fscore_wide)
+
+    # 定位决策日（日期在数据范围内）
+    as_of_day = closes.index[-1]
+    try:
+        ts = pd.Timestamp(trading_date)
+        if ts in closes.index:
+            as_of_day = ts
+        elif ts > closes.index[-1]:
+            as_of_day = closes.index[-1]
+    except Exception:
+        pass
+    view = md.as_of(as_of_day)
+    universe = covered
+
+    # 对所有股票计算因子值
+    results: list[dict] = []
+    for sym in universe:
+        try:
+            val = _leaf_value({"metric": metric, "args": args}, view, sym, universe)
+        except Exception:
+            continue
+        if val is None or (isinstance(val, float) and (val != val)):  # NaN
+            continue
+
+        # 应用 filter（如有）
+        if filt:
+            try:
+                from backtest.dsl import evaluate as expr_eval
+                passed = expr_eval(filt, view, sym, universe)
+                if not passed:
+                    continue
+            except Exception:
+                continue
+
+        results.append({"symbol": sym, "value": round(float(val), 4)})
+
+    if not results:
+        empty_rules = {"fatigue": f"{metric} — 无有效数据", "repair": "", "pairing": ""}
+        return {"signal_note": f"{metric} 因子：无有效数据（{len(universe)} 只均无值）", "dsl_status": "executed",
+                "constituents": [], "dsl_rules": empty_rules}
+
+    # 排序选 top N
+    results.sort(key=lambda r: r["value"], reverse=(order == "desc"))
+    picks = results[:top_n]
+
+    # 名字从 a_spot 市场快照获取
+    def bare(sym: str) -> str:
+        for prefix in ("sh", "sz", "bj"):
+            if sym.startswith(prefix):
+                return sym[len(prefix):]
+        return sym
+
+    name_map: dict[str, str] = {}
+    spot_path = DATA_ROOT / "market" / trading_date[:10] / "a_spot.json"
+    if spot_path.exists():
+        try:
+            import json as _json
+            spot = _json.loads(spot_path.read_text(encoding="utf-8"))
+            for s in spot.get("data", {}).get("stocks", []):
+                code = str(s.get("代码", ""))
+                name = str(s.get("名称", ""))
+                if code and name:
+                    name_map[bare(code)] = name
+        except Exception:
+            pass
+
+    constituents = [{"symbol": r["symbol"],
+                     "name": name_map.get(bare(r["symbol"]), bare(r["symbol"])),
+                     "weight": r["value"]} for r in picks]
+
+    # 当日表现（top10 等权涨跌 %）
+    change_pct = None
+    pos = closes.index.get_loc(as_of_day)
+    if pos > 0:
+        prev_day = closes.index[pos - 1]
+        vals = []
+        for p in picks:
+            sym = p["symbol"]
+            if sym in closes.columns:
+                cur = float(closes.loc[as_of_day, sym])
+                prev = float(closes.loc[prev_day, sym])
+                if prev and prev > 0:
+                    vals.append(cur / prev - 1.0)
+        if vals:
+            change_pct = round(float(pd.Series(vals).mean()) * 100, 2)
+
+    # 构建人类可读的 note
+    args_str = ", ".join(f"{k}={v}" for k, v in sorted(args.items())) or "无参"
+    filter_str = ""
+    if filt:
+        filter_str = f" · 筛选: {filt['metric']} {filt.get('op','?')} {filt.get('value','?')}"
+    top_sym = picks[0]["symbol"] if picks else "?"
+    top_val = picks[0]["value"] if picks else "?"
+    note = (f"DSL 已执行 · {pool_label} · {metric}({args_str}){'↑' if order=='desc' else '↓'}{filter_str} · "
+            f"top{top_n} · 首: {top_sym}({top_val})")
+
+    # DSL 规则文本（匹配 schema: fatigue/repair/pairing）
+    fatigue_text = f"{pool_label} · {metric}({args_str}){'↑' if order=='desc' else '↓'} top{top_n}"
+    repair_text = ""
+    if filt:
+        repair_text = f"筛选: {filt['metric']} {filt.get('op','?')} {filt.get('value','?')}"
+    pairing_text = f"调仓频率: {factor.get('rebalance', 'monthly')}"
+
+    derived = {"signal_note": note, "constituents": constituents,
+               "dsl_status": "executed",
+               "dsl_rules": {
+                   "fatigue": fatigue_text,
+                   "repair": repair_text,
+                   "pairing": pairing_text,
+               }}
+    if change_pct is not None:
+        derived["change_pct"] = change_pct
+    return derived
+
+
 def collect_signals(trading_date: str) -> Path:
     """A13：启用策略的当日快照。DSL 策略执行扫描，legacy 策略列示。"""
     strategies = []
@@ -270,7 +443,52 @@ def collect_signals(trading_date: str) -> Path:
         derived = {}
         if s["has_dsl"] and s["definition"]:
             try:
-                derived = run_sector_rotation_scan(s["definition"], trading_date)
+                st = s.get("signal_type", "sector_rotation")
+                if st == "factor_ranking":
+                    defn = s["definition"]
+                    fs = defn.get("factor_signal") or {}
+                    rebalance = fs.get("rebalance", "monthly")
+                    scan_freq = defn.get("scan_config", {}).get("frequency", rebalance)
+
+                    # 首次定仓：无持仓记录时强制扫描
+                    _, last_holdings = load_latest_holdings_file(s["strategy_id"])
+                    cal = trading_calendar()
+                    today = pd.Timestamp(trading_date)
+                    if not last_holdings:
+                        is_scan_day = True
+                    else:
+                        is_scan_day = rebalance_due(today, cal, scan_freq)
+
+                    if is_scan_day:
+                        derived = run_stock_factor_scan(defn, trading_date)
+                    else:
+                        # 非扫描日：跳过因子计算，延续上次持仓
+                        last_date, last_holdings = load_latest_holdings_file(s["strategy_id"])
+                        if last_holdings:
+                            derived = {
+                                "signal_note": (f"非扫描日（{scan_freq}）· "
+                                                f"沿用 {last_date or '?'} 持仓"),
+                                "dsl_status": "executed",
+                                "constituents": last_holdings,
+                            }
+                        else:
+                            derived = {"signal_note": "初始定仓中，尚无持仓记录",
+                                       "dsl_status": "executed", "constituents": []}
+
+                    # 策略组合追踪：更新 NAV（按 rebalance 频率调仓）
+                    if derived.get("constituents") is not None and derived["constituents"]:
+                        try:
+                            curve = update_strategy_folio(
+                                s["strategy_id"], trading_date,
+                                derived["constituents"],
+                                rebalance=rebalance,
+                            )
+                            if curve:
+                                derived["performance_curve"] = curve
+                        except Exception as folio_err:
+                            print(f"  [portfolio] 更新失败: {folio_err}")
+                else:
+                    derived = run_sector_rotation_scan(s["definition"], trading_date)
             except Exception as e:
                 derived = {"signal_note": f"DSL 扫描失败: {e}", "dsl_status": "error"}
         else:
@@ -284,7 +502,7 @@ def collect_signals(trading_date: str) -> Path:
     return write_asset("signals", trading_date,
                        {"status": "scanned", "scanned_count": len(strategies),
                         "strategies": strategies},
-                       data_quality={"note": "v1：DSL 策略扫描输出候选板块与表现"})
+                       data_quality={"note": "v3：个股因子按扫描频率执行，板块轮动每日扫描，含策略组合 NAV 追踪"})
 
 
 def collect_index_daily(trading_date: str) -> Path:

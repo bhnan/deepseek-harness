@@ -22,7 +22,8 @@ ALLOWED_METRICS = {"return", "ma_ratio", "rank", "notice_date",
                    "sector_rank", "sector_slope", "amount_ratio", "up_closes",
                    "drawdown_recovered", "slope_decay", "slope_repair",
                    "volatility", "high_gap", "pos_ratio", "volume_ratio",
-                   "beta", "resid_momentum"}
+                   "beta", "resid_momentum",
+                   "pe_ttm", "fscore"}
 ALLOWED_OPS = {">", "<", ">=", "<=", "==", "!=", "cross_above", "cross_below"}
 
 
@@ -106,6 +107,12 @@ def _leaf_value(expression: dict, view, symbol: str, universe: list[str]) -> flo
             raise DSLValidationError("notice_date 需要 args.field")
         return 1.0 if view.financials(symbol, field) is not None else 0.0
     # ---- T1 因子原语（docs/backtest-tools/spec.md §3）----
+    if metric == "pe_ttm":
+        # 横截面估值因子：快速直接索引（wide panel）
+        return view.pe_ttm(symbol) or float("nan")
+    if metric == "fscore":
+        # 基本面综合评分：快速直接索引（wide panel）
+        return view.fscore(symbol) or float("nan")
     if metric in ("volatility", "high_gap", "pos_ratio"):
         if metric == "high_gap":
             # 近 N 日含当日：只需 N 个点

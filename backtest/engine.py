@@ -41,8 +41,8 @@ class BacktestResult:
 
 
 DEFAULT_EXECUTION = {
-    "commission_open": 0.0005,
-    "commission_close": 0.0015,
+    "commission_open": 0.00031,
+    "commission_close": 0.00031,    # 不含印花税，卖出时另加 stamp_tax
     "stamp_tax": 0.0005,
     "slippage": 0.0,
     "min_commission": 5.0,

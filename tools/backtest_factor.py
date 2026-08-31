@@ -203,7 +203,13 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
     # ---- 装载 + 核心 ----
     closes, opens, volumes, covered = labdata.load_universe(symbols, start, end)
     market = labdata.load_market_closes(benchmark)
-    data = MarketData(closes, opens, volumes=volumes, market_closes=market)
+    financials = labdata.load_factor_panel()
+    pe_ttm_wide = labdata.load_pe_ttm_wide(covered, start, end)
+    fscore_wide = labdata.load_fscore_wide(covered, start, end)
+    data = MarketData(closes, opens, financials=financials,
+                      volumes=volumes, market_closes=market,
+                      pe_ttm_panel=pe_ttm_wide,
+                      fscore_panel=fscore_wide)
     payload, result = _run_template(data, covered, start, end, factor, rebalance,
                                     top_n, order, pos_filter, filter_expr,
                                     benchmark, in_sample_end)
