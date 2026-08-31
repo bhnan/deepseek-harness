@@ -21,7 +21,7 @@ import pandas as pd
 
 from .io import DATA_ROOT
 
-PORTFOLIO_ROOT = DATA_ROOT / "portfolios"
+PORTFOLIO_ROOT = DATA_ROOT / "portfolio" / "strategies"
 INDEX_DAILY = DATA_ROOT / "market" / "index_daily.parquet"
 
 
@@ -325,3 +325,95 @@ def update(strategy_id: str, trading_date: str,
                             rebalance=rebalance, benchmark_code=benchmark_code)
     update_snapshot(strategy_id, trading_date, nav_result, constituents)
     return nav_result["performance_curve"]
+
+
+def write_combined_portfolio(trading_date: str) -> None:
+    """把所有策略组合合并为统一的 portfolio.json（前端 folio 页签读取）。
+
+    输出: data/portfolio/<trading_date>/portfolio.json
+    格式匹配前端 Folio 组件的 useAsset("portfolio/{date}/portfolio.json")。
+    """
+    import json as _json
+    import glob
+
+    strategies_dir = PORTFOLIO_ROOT
+    if not strategies_dir.exists():
+        return
+
+    strategy_ids = sorted(d.name for d in strategies_dir.iterdir() if d.is_dir()
+                          and (d / "nav.csv").exists())
+    if not strategy_ids:
+        return
+
+    # 合并 NAV 历史（各策略等权）
+    all_navs: dict[str, dict[str, float]] = {}  # {strategy_id: {date: nav}}
+    all_benchmarks: dict[str, float] = {}
+    all_dates: set[str] = set()
+    for sid in strategy_ids:
+        nav_csv = strategies_dir / sid / "nav.csv"
+        df = pd.read_csv(nav_csv)
+        navs = {}
+        for _, r in df.iterrows():
+            d = str(r["date"])[:10]
+            navs[d] = float(r["nav"])
+            all_benchmarks[d] = float(r.get("benchmark_nav", 1.0))
+            all_dates.add(d)
+        all_navs[sid] = navs
+
+    sorted_dates = sorted(all_dates)
+    n = len(strategy_ids)
+    nav_history = []
+    for d in sorted_dates:
+        total_nav = sum(all_navs[sid].get(d, all_navs[sid].get(sorted_dates[0], 1.0))
+                        for sid in strategy_ids)
+        avg_nav = total_nav / n if n > 0 else 1.0
+        bench = all_benchmarks.get(d, 1.0)
+        nav_history.append({"date": d, "nav": round(avg_nav, 6),
+                            "benchmark_nav": round(bench, 6)})
+
+    # 合并持仓（最新日期）
+    positions: list[dict] = []
+    for sid in strategy_ids:
+        holdings_dir = strategies_dir / sid / "holdings"
+        latest_file = None
+        if holdings_dir.exists():
+            hf = sorted(holdings_dir.iterdir(), reverse=True)
+            for f in hf:
+                if f.suffix == ".json":
+                    latest_file = f
+                    break
+        if latest_file:
+            hdata = _json.loads(latest_file.read_text(encoding="utf-8"))
+            strat_weight = 1.0 / n if n > 0 else 1.0
+            hlist = hdata.get("holdings", [])
+            n_holdings = len(hlist) if hlist else 1
+            weight_per_stock = strat_weight / n_holdings
+            for h in hlist:
+                sym = h.get("symbol", "")
+                name = h.get("name", sym)
+                positions.append({
+                    "symbol": sym,
+                    "name": name,
+                    "weight": round(weight_per_stock, 6),
+                    "derived": {
+                        "pnl_pct": 0.0,
+                        "status": "active",
+                    },
+                })
+
+    combined = {
+        "schema_version": "1.0",
+        "data": {
+            "derived": {
+                "nav_history": nav_history,
+            },
+            "positions": positions,
+        },
+    }
+    out_dir = DATA_ROOT / "portfolio" / trading_date[:10]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "portfolio.json"
+    out_path.write_text(
+        _json.dumps(combined, ensure_ascii=False, indent=1, allow_nan=False),
+        encoding="utf-8")
+    print(f"  [portfolio] 合并组合已写入: {out_path}")

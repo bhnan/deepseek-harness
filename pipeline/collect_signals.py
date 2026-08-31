@@ -16,6 +16,7 @@ import pandas as pd
 from .io import DATA_ROOT, write_asset
 from .track_portfolio import (rebalance_due, trading_calendar,
                               load_latest_holdings_file, update_nav,
+                              write_combined_portfolio,
                               update as update_strategy_folio)
 
 LAB_ROOT = Path(__file__).resolve().parent.parent / "lab"
@@ -645,6 +646,11 @@ def collect_signals(trading_date: str) -> Path:
     # 全量消毒 NaN/Inf → None，确保 JSON 序列化不会因 allow_nan=False 崩溃
     payload = _sanitize({"status": "scanned", "scanned_count": len(strategies),
                          "strategies": strategies})
+    # 写入合并组合数据（data/portfolio/<date>/portfolio.json → 前端 folio 页签）
+    try:
+        write_combined_portfolio(trading_date)
+    except Exception as e:
+        print(f"  [portfolio] 合并组合写入失败: {e}")
     return _write_signal_snapshot(
         trading_date,
         payload,
