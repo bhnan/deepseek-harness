@@ -48,11 +48,22 @@ def _snapshot_path(strategy_id: str) -> Path:
 # ---- 交易日历 ----
 
 def trading_calendar() -> list[pd.Timestamp]:
-    """从基准指数日线提取交易日历（升序）。"""
+    """从基准指数日线 + 个股日线合并提取完整交易日历（升序）。
+
+    基准指数可能滞后（如周末），用活跃股的日线补充最新交易日。
+    """
     df = pd.read_parquet(INDEX_DAILY)
     df = df[df["code"] == "sh000905"]
-    dates = pd.to_datetime(df["date"].drop_duplicates()).sort_values()
-    return [pd.Timestamp(d) for d in dates]
+    dates = set(pd.to_datetime(df["date"].drop_duplicates()).tolist())
+    # 用 sh600004（长期交易活跃股）补充最新交易日
+    import os
+    from .io import DATA_ROOT
+    stock_daily = DATA_ROOT / "stock" / "daily" / "sh600004" / "hfq.parquet"
+    if stock_daily.exists():
+        sdf = pd.read_parquet(stock_daily, columns=["date"])
+        sdf["date"] = pd.to_datetime(sdf["date"])
+        dates.update(sdf["date"].tolist())
+    return sorted(pd.Timestamp(d) for d in dates)
 
 
 def rebalance_due(day: pd.Timestamp, calendar: list, frequency: str) -> bool:

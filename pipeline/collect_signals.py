@@ -8,6 +8,7 @@ v1（DSL 接入）：
 - 冷却：data/signals/cooldown.json，同对 5 个交易日内不重复发出（v002 pairing.cooldown_days）
 """
 import json
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -26,6 +27,41 @@ COOLDOWN_FILE = DATA_ROOT / "signals" / "cooldown.json"
 
 DEFAULT_PAIRING = {"emit_top_k": 3, "cooldown_days": 5,
                    "fatigue_score_min": 0.65, "repair_score_min": 0.55}
+
+
+def _sanitize(obj):
+    """递归将全部 NaN/Inf/-Inf 替换为 None（JSON 安全）。"""
+    if isinstance(obj, dict):
+        return {k: _sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize(v) for v in obj]
+    if isinstance(obj, float):
+        if math.isnan(obj) or math.isinf(obj):
+            return None
+    return obj
+
+
+def load_latest_scan(strategy_id: str) -> dict:
+    """从最近的 signals.json 读取某策略的最新 derived（非扫描日沿用 dsl_rules）。"""
+    import os
+    from pathlib import Path
+    signals_dir = DATA_ROOT / "signals"
+    if not signals_dir.exists():
+        return {}
+    dates = sorted(d.name for d in signals_dir.iterdir()
+                   if d.is_dir() and d.name[0].isdigit()) if signals_dir else []
+    for d in reversed(dates):
+        p = signals_dir / d / "signals.json"
+        if p.exists():
+            try:
+                with open(p) as f:
+                    sig = json.load(f)
+                for s in sig.get("data", {}).get("strategies", []):
+                    if s["strategy_id"] == strategy_id:
+                        return s.get("derived", {})
+            except Exception:
+                continue
+    return {}
 
 
 def list_strategies() -> list[dict]:
@@ -341,8 +377,13 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
             val = _leaf_value({"metric": metric, "args": args}, view, sym, universe)
         except Exception:
             continue
-        if val is None or (isinstance(val, float) and (val != val)):  # NaN
+        # 过滤 NaN / Inf / -Inf（三者都导致 JSON 序列化失败）
+        if val is None:
             continue
+        if isinstance(val, float):
+            import math
+            if math.isnan(val) or math.isinf(val):
+                continue
 
         # 应用 filter（如有）
         if filt:
@@ -401,10 +442,13 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
             if sym in closes.columns:
                 cur = float(closes.loc[as_of_day, sym])
                 prev = float(closes.loc[prev_day, sym])
-                if prev and prev > 0:
+                if prev and prev > 0 and not (isinstance(cur, float) and (math.isnan(cur) or math.isinf(cur))):
                     vals.append(cur / prev - 1.0)
         if vals:
-            change_pct = round(float(pd.Series(vals).mean()) * 100, 2)
+            import math as m2
+            avg = float(pd.Series(vals).mean())
+            if not m2.isnan(avg) and not m2.isinf(avg):
+                change_pct = round(avg * 100, 2)
 
     # 构建人类可读的 note
     args_str = ", ".join(f"{k}={v}" for k, v in sorted(args.items())) or "无参"
@@ -465,11 +509,17 @@ def collect_signals(trading_date: str) -> Path:
                         # 非扫描日：跳过因子计算，延续上次持仓
                         last_date, last_holdings = load_latest_holdings_file(s["strategy_id"])
                         if last_holdings:
+                            # 从上次扫描的 dsl_rules 获取描述
+                            last_scan = load_latest_scan(s["strategy_id"])
+                            dsl_rules = last_scan.get("dsl_rules") if last_scan else None
+                            if not dsl_rules:
+                                dsl_rules = {"fatigue": "", "repair": "", "pairing": f"调仓频率: {scan_freq}"}
                             derived = {
                                 "signal_note": (f"非扫描日（{scan_freq}）· "
                                                 f"沿用 {last_date or '?'} 持仓"),
                                 "dsl_status": "executed",
                                 "constituents": last_holdings,
+                                "dsl_rules": dsl_rules,
                             }
                         else:
                             derived = {"signal_note": "初始定仓中，尚无持仓记录",
@@ -499,9 +549,10 @@ def collect_signals(trading_date: str) -> Path:
     if not strategies:
         return write_asset("signals", trading_date,
                            {"status": "disabled", "scanned_count": 0, "strategies": []})
-    return write_asset("signals", trading_date,
-                       {"status": "scanned", "scanned_count": len(strategies),
-                        "strategies": strategies},
+    # 全量消毒 NaN/Inf → None，确保 JSON 序列化不会因 allow_nan=False 崩溃
+    payload = _sanitize({"status": "scanned", "scanned_count": len(strategies),
+                         "strategies": strategies})
+    return write_asset("signals", trading_date, payload,
                        data_quality={"note": "v3：个股因子按扫描频率执行，板块轮动每日扫描，含策略组合 NAV 追踪"})
 
 
