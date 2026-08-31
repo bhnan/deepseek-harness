@@ -15,6 +15,7 @@ from .io import DATA_ROOT, write_asset
 INDEX_CODES = ["sh000001", "sz399001", "sz399006", "sh000300", "sh000905"]
 
 CALENDAR_FILE = DATA_ROOT / "calendar" / "trade_dates.json"
+LAB_ROOT = Path(__file__).resolve().parent.parent / "lab"
 
 
 def collect_calendar() -> Path:
@@ -106,6 +107,7 @@ def collect_quotes_subset(trading_date: str) -> Path:
     收集三类股票的行情（来自 a_spot 匹配，仅保留少数股票，KB 级）：
       1. watchlist.json 各组合 symbols
       2. signals/<date>/signals.json 各策略 derived.constituents
+      3. lab/tracking/*/pending_*.json 前向跟踪候选
     前端 Watchlist/Signals 页直接加载本文件，不再下载 1.9MB 全市场快照现算。
     结构：{"schema_version":"1.0","data":{"quotes":{"sh601398":{"名称","最新价","涨跌幅"}, ...}}}
     key = 完整代码（带交易所前缀）。源文件缺失时该集合为空，不报错。
@@ -142,6 +144,20 @@ def collect_quotes_subset(trading_date: str) -> Path:
                         symbols.add(str(c["symbol"]))
         except Exception:
             pass
+
+    # 3) 未完成前向跟踪的候选股票
+    track_dir = LAB_ROOT / "tracking"
+    if track_dir.exists():
+        for pending_path in track_dir.glob("*/pending_*.json"):
+            try:
+                tracking = _json.loads(pending_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(tracking, dict):
+                continue
+            for candidate in tracking.get("candidates") or []:
+                if isinstance(candidate, dict) and candidate.get("symbol"):
+                    symbols.add(str(candidate["symbol"]))
 
     quotes = {}
     for sym in sorted(symbols):

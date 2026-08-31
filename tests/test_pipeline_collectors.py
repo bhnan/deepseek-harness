@@ -104,6 +104,50 @@ class WatchlistDefaultTest(unittest.TestCase):
                 ce.WATCHLIST_FILE = old
 
 
+class QuotesSubsetTest(unittest.TestCase):
+    def test_includes_pending_tracking_candidates(self):
+        import pipeline.collect_market as cm
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_root = root / "data"
+            lab_root = root / "lab"
+            date = "2026-08-31"
+            a_spot = data_root / "market" / date / "a_spot.json"
+            a_spot.parent.mkdir(parents=True)
+            a_spot.write_text(json.dumps({
+                "data": {"stocks": [
+                    {"代码": "sh600105", "名称": "上汽集团", "最新价": 16.2, "涨跌幅": 1.5},
+                    {"代码": "sh600126", "名称": "杭钢股份", "最新价": 5.5, "涨跌幅": -0.3},
+                ]},
+            }), encoding="utf-8")
+            pending = lab_root / "tracking" / "exp_001" / "pending_2026-08-17.json"
+            pending.parent.mkdir(parents=True)
+            pending.write_text(json.dumps({
+                "candidates": [
+                    {"symbol": "sh600105", "name": ""},
+                    {"symbol": "sh600126", "name": ""},
+                ],
+            }), encoding="utf-8")
+
+            old_data_root = cm.DATA_ROOT
+            old_lab_root = getattr(cm, "LAB_ROOT", None)
+            cm.DATA_ROOT = data_root
+            cm.LAB_ROOT = lab_root
+            try:
+                out = cm.collect_quotes_subset(date)
+            finally:
+                cm.DATA_ROOT = old_data_root
+                if old_lab_root is None:
+                    del cm.LAB_ROOT
+                else:
+                    cm.LAB_ROOT = old_lab_root
+
+            quotes = json.loads(out.read_text(encoding="utf-8"))["data"]["quotes"]
+            self.assertEqual(quotes["sh600105"]["名称"], "上汽集团")
+            self.assertEqual(quotes["sh600126"]["涨跌幅"], -0.3)
+
 if __name__ == "__main__":
     unittest.main()
 
