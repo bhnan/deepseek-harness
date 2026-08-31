@@ -41,6 +41,16 @@ def _sanitize(obj):
     return obj
 
 
+def _write_signal_snapshot(trading_date: str, data: dict, data_quality: dict | None = None) -> Path:
+    """写入 signals 后，同步重建依赖它的精简行情资产。"""
+    output = write_asset("signals", trading_date, data, data_quality=data_quality)
+    market_snapshot = DATA_ROOT / "market" / trading_date / "a_spot.json"
+    if market_snapshot.exists():
+        from .collect_market import collect_quotes_subset
+        collect_quotes_subset(trading_date)
+    return output
+
+
 def load_latest_scan(strategy_id: str) -> dict:
     """从最近的 signals.json 读取某策略的最新 derived（非扫描日沿用 dsl_rules）。"""
     import os
@@ -628,13 +638,18 @@ def collect_signals(trading_date: str) -> Path:
         strategies.append(entry)
 
     if not strategies:
-        return write_asset("signals", trading_date,
-                           {"status": "disabled", "scanned_count": 0, "strategies": []})
+        return _write_signal_snapshot(
+            trading_date,
+            {"status": "disabled", "scanned_count": 0, "strategies": []},
+        )
     # 全量消毒 NaN/Inf → None，确保 JSON 序列化不会因 allow_nan=False 崩溃
     payload = _sanitize({"status": "scanned", "scanned_count": len(strategies),
                          "strategies": strategies})
-    return write_asset("signals", trading_date, payload,
-                       data_quality={"note": "v3：个股因子按扫描频率执行，板块轮动每日扫描，含策略组合 NAV 追踪"})
+    return _write_signal_snapshot(
+        trading_date,
+        payload,
+        data_quality={"note": "v3：个股因子按扫描频率执行，板块轮动每日扫描，含策略组合 NAV 追踪"},
+    )
 
 
 def collect_index_daily(trading_date: str) -> Path:

@@ -148,6 +148,70 @@ class QuotesSubsetTest(unittest.TestCase):
             self.assertEqual(quotes["sh600105"]["名称"], "上汽集团")
             self.assertEqual(quotes["sh600126"]["涨跌幅"], -0.3)
 
+
+class SignalQuoteSyncTest(unittest.TestCase):
+    def test_signal_collection_refreshes_quote_subset(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from pipeline import io
+        import pipeline.collect_market as cm
+        import pipeline.collect_signals as cs
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_root = root / "data"
+            lab_root = root / "lab"
+            date = "2026-08-31"
+            a_spot = data_root / "market" / date / "a_spot.json"
+            a_spot.parent.mkdir(parents=True)
+            a_spot.write_text(json.dumps({
+                "data": {"stocks": [
+                    {"代码": "sh600105", "名称": "永鼎股份", "最新价": 6.7, "涨跌幅": 1.2},
+                ]},
+            }), encoding="utf-8")
+            strategy = {
+                "strategy_id": "factor-test",
+                "strategy_name": "因子测试",
+                "has_dsl": True,
+                "signal_type": "factor_ranking",
+                "definition": {"factor_signal": {"rebalance": "daily"}, "scan_config": {"frequency": "daily"}},
+            }
+            derived = {
+                "signal_note": "测试",
+                "dsl_status": "executed",
+                "dsl_rules": {"fatigue": "", "repair": "", "pairing": ""},
+                "constituents": [{"symbol": "sh600105", "name": "永鼎股份"}],
+            }
+
+            old_io_root = io.DATA_ROOT
+            old_market_root = cm.DATA_ROOT
+            old_lab_root = cm.LAB_ROOT
+            old_signal_root = cs.DATA_ROOT
+            io.DATA_ROOT = data_root
+            cm.DATA_ROOT = data_root
+            cm.LAB_ROOT = lab_root
+            cs.DATA_ROOT = data_root
+            try:
+                with (
+                    patch.object(cs, "list_strategies", return_value=[strategy]),
+                    patch.object(cs, "load_latest_holdings_file", return_value=(None, [])),
+                    patch.object(cs, "trading_calendar", return_value=[]),
+                    patch.object(cs, "run_stock_factor_scan", return_value=derived),
+                    patch.object(cs, "update_strategy_folio", return_value=None),
+                ):
+                    cs.collect_signals(date)
+            finally:
+                io.DATA_ROOT = old_io_root
+                cm.DATA_ROOT = old_market_root
+                cm.LAB_ROOT = old_lab_root
+                cs.DATA_ROOT = old_signal_root
+
+            quote_path = data_root / "market" / date / "quotes_subset.json"
+            self.assertTrue(quote_path.exists(), "信号写入后必须同步精简行情文件")
+            quotes = json.loads(quote_path.read_text(encoding="utf-8"))["data"]["quotes"]
+            self.assertEqual(quotes["sh600105"]["名称"], "永鼎股份")
+
 if __name__ == "__main__":
     unittest.main()
 
