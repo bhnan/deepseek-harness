@@ -47,6 +47,9 @@ def _snapshot_path(strategy_id: str) -> Path:
 
 # ---- 交易日历 ----
 
+# 策略假设初始资金（归一化用，展示真实数量/成本）
+NOTIONAL_CAPITAL = 1_000_000  # 100 万 RMB
+
 def trading_calendar() -> list[pd.Timestamp]:
     """从基准指数日线 + 个股日线合并提取完整交易日历（升序）。
 
@@ -164,6 +167,43 @@ def load_latest_holdings_file(strategy_id: str) -> tuple[str | None, list[dict]]
     return data.get("date"), data.get("holdings", [])
 
 
+def _get_cost_prices(symbols: list[str], trading_date: str) -> dict[str, float]:
+    """读取某交易日收盘价，作为持仓成本基准。
+
+    优先用 a_spot.json（真实市场价），回退到 hfq parquet。
+    """
+    import json as _json
+
+    cost: dict[str, float] = {}
+    # 先从 a_spot 读（真实未复权收盘价）
+    spot_path = DATA_ROOT / "market" / trading_date[:10] / "a_spot.json"
+    if spot_path.exists():
+        try:
+            spot = _json.loads(spot_path.read_text(encoding="utf-8"))
+            for s in spot.get("data", {}).get("stocks", []):
+                code = str(s.get("代码", ""))
+                price = s.get("最新价")
+                if code in symbols and price is not None and float(price) > 0:
+                    cost[code] = float(price)
+        except Exception:
+            pass
+    # 剩余从 hfq 补
+    missing = [s for s in symbols if s not in cost and s]
+    if missing:
+        from tools.labdata import load_stock_frame
+        ts = pd.Timestamp(trading_date)
+        for sym in missing:
+            try:
+                df = load_stock_frame(sym, low_memory=True)
+                if df is not None and ts in df.index:
+                    val = float(df.loc[ts, "close"])
+                    if val and val > 0:
+                        cost[sym] = val
+            except Exception:
+                continue
+    return cost
+
+
 def update_nav(strategy_id: str, trading_date: str,
                new_holdings: list[dict],
                rebalance: str = "daily",
@@ -209,7 +249,7 @@ def update_nav(strategy_id: str, trading_date: str,
         nav_df["date"] = pd.to_datetime(nav_df["date"])
         nav_df.to_csv(_nav_path(strategy_id), index=False, date_format="%Y-%m-%d")
         # 定仓
-        _save_holdings(strategy_id, day.strftime("%Y-%m-%d"), new_holdings)
+        _save_holdings(strategy_id, day.strftime("%Y-%m-%d"), new_holdings, trading_date)
         print(f"  [portfolio] {strategy_id}: 定仓 {len(new_holdings)} 只，NAV=1.0000")
         curve = _nav_to_curve(nav_df)
         return {"performance_curve": curve, "benchmark_nav": 1.0,
@@ -241,7 +281,7 @@ def update_nav(strategy_id: str, trading_date: str,
     # 是否调仓：频率到达 → 换成新持仓；否则继续持有
     due = rebalance_due(day, calendar, rebalance)
     if due:
-        _save_holdings(strategy_id, day_str, new_holdings)
+        _save_holdings(strategy_id, day_str, new_holdings, trading_date)
 
     # 累计 NAV
     last = nav_df.iloc[-1]
@@ -281,11 +321,42 @@ def _nav_to_curve(nav_df: pd.DataFrame) -> list[dict]:
     return curve
 
 
-def _save_holdings(strategy_id: str, date_str: str, holdings: list[dict]) -> None:
+def _save_holdings(strategy_id: str, date_str: str, holdings: list[dict],
+                   trading_date: str = "") -> None:
+    """保存持仓快照，包含成本/数量/盈亏。
+
+    Args:
+        holdings: [{symbol, name, weight}, ...] — weight 为因子值，非资金分配
+        trading_date: 用于读取该日收盘价计算成本
+    """
+    import json as _json
+    # 读取该日的收盘价作为成本基准
+    cost_prices: dict[str, float] = {}
+    if trading_date:
+        cost_prices = _get_cost_prices([h.get("symbol", "") for h in holdings if h.get("symbol")],
+                                       trading_date)
+    n = len(holdings) or 1
+    notional_per = NOTIONAL_CAPITAL / n
+
+    enhanced = []
+    for h in holdings:
+        sym = h.get("symbol", "")
+        name = h.get("name", sym)
+        cost_px = cost_prices.get(sym)
+        qty = round(notional_per / cost_px) if cost_px and cost_px > 0 else 0
+        cost_basis = cost_px if cost_px else 0.0
+        enhanced.append({
+            "symbol": sym,
+            "name": name,
+            "cost_price": cost_basis,
+            "quantity": qty,
+            "pnl_pct": 0.0,
+        })
+
     path = _holdings_dir(strategy_id) / f"{date_str}.json"
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"date": date_str, "holdings": holdings}, f,
-                  ensure_ascii=False, indent=1)
+        _json.dump({"date": date_str, "holdings": enhanced}, f,
+                   ensure_ascii=False, indent=1)
 
 
 # ---- 快照（folio 页签） ----
@@ -371,7 +442,21 @@ def write_combined_portfolio(trading_date: str) -> None:
         nav_history.append({"date": d, "nav": round(avg_nav, 6),
                             "benchmark_nav": round(bench, 6)})
 
-    # 合并持仓（最新日期）
+    # 合并持仓（最新日期）：含成本/数量/盈亏
+    # 加载当日 a_spot 最新价用作市价计算
+    spot_price: dict[str, float] = {}
+    spot_path = DATA_ROOT / "market" / trading_date / "a_spot.json"
+    if spot_path.exists():
+        try:
+            spot = _json.loads(spot_path.read_text(encoding="utf-8"))
+            for s in spot.get("data", {}).get("stocks", []):
+                code = str(s.get("代码", ""))
+                price = s.get("最新价")
+                if code and price is not None and float(price) > 0:
+                    spot_price[code] = float(price)
+        except Exception:
+            pass
+
     positions: list[dict] = []
     for sid in strategy_ids:
         holdings_dir = strategies_dir / sid / "holdings"
@@ -388,15 +473,30 @@ def write_combined_portfolio(trading_date: str) -> None:
             hlist = hdata.get("holdings", [])
             n_holdings = len(hlist) if hlist else 1
             weight_per_stock = strat_weight / n_holdings
+
             for h in hlist:
                 sym = h.get("symbol", "")
                 name = h.get("name", sym)
+                qty = int(h.get("quantity", 0))
+                cost_px = float(h.get("cost_price", 0))
+                cur_px = spot_price.get(sym, 0.0)
+                # 按策略均分比例缩放数量/市值（每个策略独立按 NOTIONAL_CAPITAL 定仓）
+                scale = strat_weight  # e.g. 0.5 for 2 strategies
+                qty_scaled = max(1, int(round(qty * scale)))
+                mkt_value = qty_scaled * cur_px
+                pnl_pct = ((cur_px - cost_px) / cost_px * 100) if cost_px > 0 else 0.0
+                pnl_pct = round(pnl_pct, 2)
+
                 positions.append({
                     "symbol": sym,
                     "name": name,
                     "weight": round(weight_per_stock, 6),
+                    "quantity": qty_scaled,
+                    "cost_price": round(cost_px, 2),
+                    "market_value": round(mkt_value, 2),
+                    "pnl_pct": pnl_pct,
                     "derived": {
-                        "pnl_pct": 0.0,
+                        "pnl_pct": pnl_pct,
                         "status": "active",
                     },
                 })

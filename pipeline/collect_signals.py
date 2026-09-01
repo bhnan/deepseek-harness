@@ -606,11 +606,15 @@ def collect_signals(trading_date: str) -> Path:
                             dsl_rules = last_scan.get("dsl_rules") if last_scan else None
                             if not dsl_rules:
                                 dsl_rules = {"fatigue": "", "repair": "", "pairing": f"调仓频率: {scan_freq}"}
+                            # 保留持仓但不带成本明细（信号 schema 只允许 symbol/name/weight）
+                            clean_holdings = [{k: v for k, v in h.items()
+                                               if k in ("symbol", "name", "weight")}
+                                              for h in last_holdings]
                             derived = {
                                 "signal_note": (f"非扫描日（{scan_freq}）· "
                                                 f"沿用 {last_date or '?'} 持仓"),
                                 "dsl_status": "executed",
-                                "constituents": last_holdings,
+                                "constituents": clean_holdings,
                                 "dsl_rules": dsl_rules,
                             }
                         else:
