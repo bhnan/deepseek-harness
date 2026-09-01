@@ -35,3 +35,4 @@ lab/
 .DS_Store
 ._*
 *.log
+.worktrees/
