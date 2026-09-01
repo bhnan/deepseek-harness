@@ -343,7 +343,13 @@ def _save_holdings(strategy_id: str, date_str: str, holdings: list[dict],
         sym = h.get("symbol", "")
         name = h.get("name", sym)
         cost_px = cost_prices.get(sym)
-        qty = round(notional_per / cost_px) if cost_px and cost_px > 0 else 0
+        if cost_px and cost_px > 0:
+            ideal_qty = notional_per / cost_px
+            # A 股 100 股一手（整数倍），工商银行特殊 300 倍数
+            lot_size = 300 if sym == "sh601398" else 100
+            qty = max(lot_size, int(ideal_qty // lot_size) * lot_size)
+        else:
+            qty = 0
         cost_basis = cost_px if cost_px else 0.0
         enhanced.append({
             "symbol": sym,
@@ -443,8 +449,9 @@ def write_combined_portfolio(trading_date: str) -> None:
                             "benchmark_nav": round(bench, 6)})
 
     # 合并持仓（最新日期）：含成本/数量/盈亏
-    # 加载当日 a_spot 最新价用作市价计算
+    # 加载当日 a_spot 最新价 + 昨收用作市价计算
     spot_price: dict[str, float] = {}
+    spot_prev_close: dict[str, float] = {}
     spot_path = DATA_ROOT / "market" / trading_date / "a_spot.json"
     if spot_path.exists():
         try:
@@ -452,8 +459,11 @@ def write_combined_portfolio(trading_date: str) -> None:
             for s in spot.get("data", {}).get("stocks", []):
                 code = str(s.get("代码", ""))
                 price = s.get("最新价")
+                prev = s.get("昨收")
                 if code and price is not None and float(price) > 0:
                     spot_price[code] = float(price)
+                if code and prev is not None and float(prev) > 0:
+                    spot_prev_close[code] = float(prev)
         except Exception:
             pass
 
@@ -480,12 +490,16 @@ def write_combined_portfolio(trading_date: str) -> None:
                 qty = int(h.get("quantity", 0))
                 cost_px = float(h.get("cost_price", 0))
                 cur_px = spot_price.get(sym, 0.0)
-                # 按策略均分比例缩放数量/市值（每个策略独立按 NOTIONAL_CAPITAL 定仓）
+                prev_px = spot_prev_close.get(sym, cur_px)
+                # 按策略均分比例缩放数量
                 scale = strat_weight  # e.g. 0.5 for 2 strategies
                 qty_scaled = max(1, int(round(qty * scale)))
-                mkt_value = qty_scaled * cur_px
+                cost_total = round(qty_scaled * cost_px, 2)
+                mkt_value = round(qty_scaled * cur_px, 2)
+                profit = round(mkt_value - cost_total, 2)
                 pnl_pct = ((cur_px - cost_px) / cost_px * 100) if cost_px > 0 else 0.0
                 pnl_pct = round(pnl_pct, 2)
+                daily_pnl = round(qty_scaled * (cur_px - prev_px), 2)
 
                 positions.append({
                     "symbol": sym,
@@ -493,8 +507,11 @@ def write_combined_portfolio(trading_date: str) -> None:
                     "weight": round(weight_per_stock, 6),
                     "quantity": qty_scaled,
                     "cost_price": round(cost_px, 2),
-                    "market_value": round(mkt_value, 2),
+                    "market_value": mkt_value,
+                    "cost_total": cost_total,
+                    "profit": profit,
                     "pnl_pct": pnl_pct,
+                    "daily_pnl": daily_pnl,
                     "derived": {
                         "pnl_pct": pnl_pct,
                         "status": "active",
