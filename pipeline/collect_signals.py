@@ -14,10 +14,8 @@ from pathlib import Path
 import pandas as pd
 
 from .io import DATA_ROOT, write_asset
-from .track_portfolio import (rebalance_due, trading_calendar,
-                              load_latest_holdings_file, update_nav,
-                              write_combined_portfolio,
-                              update as update_strategy_folio)
+from .portfolio_book import PortfolioBook, PortfolioError
+from .portfolio_market import composition_book, rebalance_due, trading_calendar
 
 LAB_ROOT = Path(__file__).resolve().parent.parent / "lab"
 STRATEGIES_INDEX = LAB_ROOT / "strategies" / "index.json"
@@ -571,8 +569,41 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
     return derived
 
 
+def _strategy_state(book: PortfolioBook, strategy_id: str) -> dict | None:
+    """Read a factor strategy's canonical composition when it has been created."""
+    try:
+        return book.read(f"strategy:{strategy_id}")
+    except PortfolioError:
+        return None
+
+
+def _signal_rows(rows: list[dict]) -> list[dict]:
+    """Project book positions or queued candidates into the signals schema fields."""
+    return [
+        {
+            "symbol": row["symbol"],
+            "name": row.get("name") or row["symbol"],
+            "weight": float(row.get("signal_score", 0.0)),
+        }
+        for row in rows
+        if row.get("symbol")
+    ]
+
+
+def _performance_curve(state: dict | None) -> list[dict]:
+    """Project canonical NAV history into the signals schema's lightweight curve."""
+    if not state:
+        return []
+    return [
+        {"t": row["date"], "v": row["nav"]}
+        for row in state.get("nav_history", [])
+        if row.get("date") is not None and row.get("nav") is not None
+    ]
+
+
 def collect_signals(trading_date: str) -> Path:
     """A13：启用策略的当日快照。DSL 策略执行扫描，legacy 策略列示。"""
+    book = composition_book(DATA_ROOT)
     strategies = []
     for s in list_strategies():
         entry = {"strategy_id": s["strategy_id"], "strategy_name": s["strategy_name"]}
@@ -586,53 +617,54 @@ def collect_signals(trading_date: str) -> Path:
                     rebalance = fs.get("rebalance", "monthly")
                     scan_freq = defn.get("scan_config", {}).get("frequency", rebalance)
 
-                    # 首次定仓：无持仓记录时强制扫描
-                    _, last_holdings = load_latest_holdings_file(s["strategy_id"])
-                    cal = trading_calendar()
-                    today = pd.Timestamp(trading_date)
-                    if not last_holdings:
+                    state = _strategy_state(book, s["strategy_id"])
+                    if state is None:
                         is_scan_day = True
+                    elif state.get("pending_order"):
+                        is_scan_day = state["pending_order"].get("signal_date") == trading_date
                     else:
-                        is_scan_day = rebalance_due(today, cal, scan_freq)
+                        is_scan_day = rebalance_due(
+                            pd.Timestamp(trading_date), trading_calendar(), scan_freq
+                        )
 
                     if is_scan_day:
                         derived = run_stock_factor_scan(defn, trading_date)
-                    else:
-                        # 非扫描日：跳过因子计算，延续上次持仓
-                        last_date, last_holdings = load_latest_holdings_file(s["strategy_id"])
-                        if last_holdings:
-                            # 从上次扫描的 dsl_rules 获取描述
-                            last_scan = load_latest_scan(s["strategy_id"])
-                            dsl_rules = last_scan.get("dsl_rules") if last_scan else None
-                            if not dsl_rules:
-                                dsl_rules = {"fatigue": "", "repair": "", "pairing": f"调仓频率: {scan_freq}"}
-                            # 保留持仓但不带成本明细（信号 schema 只允许 symbol/name/weight）
-                            clean_holdings = [{k: v for k, v in h.items()
-                                               if k in ("symbol", "name", "weight")}
-                                              for h in last_holdings]
-                            derived = {
-                                "signal_note": (f"非扫描日（{scan_freq}）· "
-                                                f"沿用 {last_date or '?'} 持仓"),
-                                "dsl_status": "executed",
-                                "constituents": clean_holdings,
-                                "dsl_rules": dsl_rules,
-                            }
-                        else:
-                            derived = {"signal_note": "初始定仓中，尚无持仓记录",
-                                       "dsl_status": "executed", "constituents": []}
-
-                    # 策略组合追踪：更新 NAV（按 rebalance 频率调仓）
-                    if derived.get("constituents") is not None and derived["constituents"]:
-                        try:
-                            curve = update_strategy_folio(
-                                s["strategy_id"], trading_date,
-                                derived["constituents"],
-                                rebalance=rebalance,
+                        candidates = derived.get("constituents") or []
+                        if candidates:
+                            state = book.queue_strategy(
+                                strategy_id=s["strategy_id"],
+                                signal_date=trading_date,
+                                candidates=candidates,
                             )
-                            if curve:
-                                derived["performance_curve"] = curve
-                        except Exception as folio_err:
-                            print(f"  [portfolio] 更新失败: {folio_err}")
+                            pending = state.get("pending_order")
+                            if pending:
+                                derived["signal_note"] = (
+                                    f"{derived['signal_note']} · 已排队 {pending['execution_date']} 开盘执行"
+                                )
+                    else:
+                        pending = state.get("pending_order") if state else None
+                        rows = pending.get("candidates", []) if pending else state.get("positions", [])
+                        last_scan = load_latest_scan(s["strategy_id"])
+                        dsl_rules = last_scan.get("dsl_rules") if last_scan else None
+                        if not dsl_rules:
+                            dsl_rules = {"fatigue": "", "repair": "", "pairing": f"调仓频率: {scan_freq}"}
+                        if pending:
+                            note = f"等待 {pending['execution_date']} 开盘执行，尚未持仓"
+                        elif rows:
+                            as_of = (state.get("nav_history") or [{"date": "?"}])[-1]["date"]
+                            note = f"非扫描日（{scan_freq}）· 沿用 {as_of} 已执行组合"
+                        else:
+                            note = "初始定仓中，尚无可展示组合"
+                        derived = {
+                            "signal_note": note,
+                            "dsl_status": "executed",
+                            "constituents": _signal_rows(rows),
+                            "dsl_rules": dsl_rules,
+                        }
+
+                    curve = _performance_curve(state)
+                    if curve:
+                        derived["performance_curve"] = curve
                 else:
                     derived = run_sector_rotation_scan(s["definition"], trading_date)
             except Exception as e:
@@ -650,15 +682,10 @@ def collect_signals(trading_date: str) -> Path:
     # 全量消毒 NaN/Inf → None，确保 JSON 序列化不会因 allow_nan=False 崩溃
     payload = _sanitize({"status": "scanned", "scanned_count": len(strategies),
                          "strategies": strategies})
-    # 写入合并组合数据（data/portfolio/<date>/portfolio.json → 前端 folio 页签）
-    try:
-        write_combined_portfolio(trading_date)
-    except Exception as e:
-        print(f"  [portfolio] 合并组合写入失败: {e}")
     return _write_signal_snapshot(
         trading_date,
         payload,
-        data_quality={"note": "v3：个股因子按扫描频率执行，板块轮动每日扫描，含策略组合 NAV 追踪"},
+        data_quality={"note": "v4：策略信号在收盘后排队，组合账本于下一交易日开盘结算并按收盘价估值"},
     )
 
 

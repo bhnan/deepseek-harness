@@ -170,6 +170,10 @@ class SignalQuoteSyncTest(unittest.TestCase):
                     {"代码": "sh600105", "名称": "永鼎股份", "最新价": 6.7, "涨跌幅": 1.2},
                 ]},
             }), encoding="utf-8")
+            calendar = data_root / "calendar" / "trade_dates.json"
+            calendar.parent.mkdir(parents=True)
+            calendar.write_text(json.dumps([date, "2026-09-01"]), encoding="utf-8")
+
             strategy = {
                 "strategy_id": "factor-test",
                 "strategy_name": "因子测试",
@@ -195,10 +199,8 @@ class SignalQuoteSyncTest(unittest.TestCase):
             try:
                 with (
                     patch.object(cs, "list_strategies", return_value=[strategy]),
-                    patch.object(cs, "load_latest_holdings_file", return_value=(None, [])),
                     patch.object(cs, "trading_calendar", return_value=[]),
                     patch.object(cs, "run_stock_factor_scan", return_value=derived),
-                    patch.object(cs, "update_strategy_folio", return_value=None),
                 ):
                     cs.collect_signals(date)
             finally:

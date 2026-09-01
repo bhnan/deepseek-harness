@@ -1,7 +1,7 @@
 """盘后管道主入口（每交易日 16:30 后，cron 触发或手动）。
 
 顺序（数据需求文档 D3/测试点 D3）：
-日历检查 → 市场快照（A2/A4）→ 申万（A5 映射 stale 检查 + A6 快照）→ 事件（A10）→
+日历检查 → 市场快照（A2/A4）→ 组合账本结算/收盘估值 → 申万（A5 映射 stale 检查 + A6 快照）→ 事件（A10）→
 信号（A13）→ 复盘骨架（A14）→ B1 增量。单资产失败不阻塞其他（测试点 D3-②）。
 """
 import argparse
@@ -23,6 +23,19 @@ def is_trading_day(day: str) -> bool:
     return day in dates
 
 
+def settle_compositions(trading_date: str, data_root: Path | None = None) -> dict:
+    """Settle due strategy orders at the open, then record that day's closing NAV."""
+    from pipeline.portfolio_market import composition_book
+
+    book = composition_book(data_root)
+    settled = book.settle(trading_date)
+    marked = book.mark_to_market(trading_date)
+    return {
+        "settled": [state["definition"]["id"] for state in settled],
+        "marked": [state["definition"]["id"] for state in marked],
+    }
+
+
 def main(trading_date: str | None = None) -> dict:
     results = {}
     collect_calendar()
@@ -31,6 +44,7 @@ def main(trading_date: str | None = None) -> dict:
         return {"skipped": f"{day} 非交易日"}
 
     steps = [("market", lambda: run_market(day))]
+    steps.append(("portfolio", lambda: settle_compositions(day)))
     try:
         from pipeline.collect_signals import collect_index_daily
         steps.append(("index_daily", lambda: str(collect_index_daily(day))))

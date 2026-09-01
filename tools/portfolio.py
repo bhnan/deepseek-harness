@@ -2,61 +2,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from pipeline.portfolio_book import PortfolioBook, PortfolioError
+from pipeline.portfolio_market import SnapshotMarket
 
 from . import _util
 from ._util import DataError, ParamError
 from .normalize import normalize
-
-
-class SnapshotMarket:
-    """Expose normalized open and close prices from persisted A-share snapshots."""
-
-    def __init__(self, data_root: Path):
-        """Read market snapshots and the trading calendar below ``data_root``."""
-        self._data_root = Path(data_root)
-
-    def quote(self, trading_date: str, symbol: str) -> dict | None:
-        """Return a normalized quote for one symbol on a persisted market date."""
-        path = self._data_root / "market" / trading_date / "a_spot.json"
-        if not path.exists():
-            return None
-        try:
-            envelope = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as error:
-            raise DataError(f"corrupted market snapshot: {trading_date}") from error
-        for row in envelope.get("data", {}).get("stocks", []):
-            if row.get("代码") == symbol:
-                return {
-                    "name": row.get("名称"),
-                    "open": row.get("今开"),
-                    "close": row.get("最新价"),
-                }
-        return None
-
-    def next_trading_day(self, trading_date: str) -> str:
-        """Return the next listed exchange date, falling back to future snapshots in tests."""
-        calendar_path = self._data_root / "calendar" / "trade_dates.json"
-        if calendar_path.exists():
-            try:
-                calendar = json.loads(calendar_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as error:
-                raise DataError("corrupted trading calendar") from error
-            future = [day for day in calendar if isinstance(day, str) and day > trading_date]
-            if future:
-                return min(future)
-        market_root = self._data_root / "market"
-        if market_root.exists():
-            future = [
-                path.name
-                for path in market_root.iterdir()
-                if path.is_dir() and path.name > trading_date and (path / "a_spot.json").exists()
-            ]
-            if future:
-                return min(future)
-        raise DataError(f"no next trading day after {trading_date}")
 
 
 def create_manual(request_text: str) -> dict:
