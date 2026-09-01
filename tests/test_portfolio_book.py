@@ -80,6 +80,7 @@ class PortfolioBookTest(unittest.TestCase):
         self.assertEqual(state["positions"][0]["cost_price"], 7.86)
         self.assertEqual(state["positions"][1]["cost_price"], 27.24)
         self.assertEqual(state["positions"][2]["name"], "拓维信息")
+        self.assertEqual([row["weight"] for row in state["positions"]], [0.308962, 0.356918, 0.334119])
         self.assertEqual(state["nav_history"], [{"date": "2026-08-28", "nav": 1.0}])
 
     def test_strategy_order_uses_next_open_equal_lots_and_residual_cash(self):
@@ -102,6 +103,7 @@ class PortfolioBookTest(unittest.TestCase):
         self.assertEqual(state["status"], "active")
         self.assertEqual([row["quantity"] for row in state["positions"]], [50000, 20000])
         self.assertEqual([row["cost_price"] for row in state["positions"]], [10.0, 25.0])
+        self.assertEqual([row["weight"] for row in state["positions"]], [0.5, 0.5])
         self.assertEqual(state["cash"], 0.0)
         self.assertEqual(len(state["transactions"]), 2)
 

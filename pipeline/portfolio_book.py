@@ -81,6 +81,8 @@ class PortfolioBook:
         initial_capital = self._money(sum(item["cost_total"] for item in normalized))
         if initial_capital <= 0:
             raise PortfolioError("manual composition requires a positive cost basis")
+        for item in normalized:
+            item["weight"] = round(item["cost_total"] / initial_capital, 6)
         state = {
             "schema_version": "1.0",
             "status": "active",
@@ -246,6 +248,7 @@ class PortfolioBook:
                     price=open_price,
                     entry_date=trading_date,
                     signal_score=candidate.get("signal_score"),
+                    weight=round(1 / len(priced_candidates), 6),
                 )
             )
         spent = sum(position["cost_total"] for position in positions)
@@ -368,6 +371,7 @@ class PortfolioBook:
         price: float,
         entry_date: str,
         signal_score: float | None = None,
+        weight: float | None = None,
     ) -> dict:
         """Build the normalized position fields shared by manual and simulated books."""
         cost_total = PortfolioBook._money(quantity * price)
@@ -383,6 +387,8 @@ class PortfolioBook:
             "profit": 0.0,
             "pnl_pct": 0.0,
         }
+        if weight is not None:
+            result["weight"] = weight
         if signal_score is not None:
             result["signal_score"] = signal_score
         return result
