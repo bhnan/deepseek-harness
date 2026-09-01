@@ -1,0 +1,173 @@
+"""Composition-book lifecycle tests using persisted data and market snapshots."""
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from pipeline.portfolio_book import PortfolioBook, PortfolioError
+
+
+class FakeMarket:
+    """Deterministic market adapter used to exercise real composition persistence."""
+
+    def __init__(self, quotes: dict[tuple[str, str], dict], calendar: list[str]):
+        self._quotes = quotes
+        self._calendar = calendar
+
+    def quote(self, trading_date: str, symbol: str) -> dict | None:
+        quote = self._quotes.get((trading_date, symbol))
+        return dict(quote) if quote else None
+
+    def next_trading_day(self, trading_date: str) -> str:
+        position = self._calendar.index(trading_date)
+        return self._calendar[position + 1]
+
+
+class PortfolioBookTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = Path(tempfile.mkdtemp())
+        self.market = FakeMarket(
+            {
+                ("2026-08-28", "sh601398"): {
+                    "name": "工商银行", "open": 7.79, "close": 7.86,
+                },
+                ("2026-08-28", "sz002074"): {
+                    "name": "国轩高科", "open": 27.50, "close": 27.24,
+                },
+                ("2026-08-28", "sz002261"): {
+                    "name": "拓维信息", "open": 25.66, "close": 25.50,
+                },
+                ("2026-08-28", "sh600001"): {
+                    "name": "浦发银行", "open": 10.0, "close": 10.5,
+                },
+                ("2026-08-28", "sz000002"): {
+                    "name": "万科A", "open": 25.0, "close": 24.0,
+                },
+                ("2026-08-28", "sz000003"): {
+                    "name": "缺失开盘价", "close": 12.0,
+                },
+                ("2026-08-31", "sh600001"): {
+                    "name": "浦发银行", "open": 10.4, "close": 11.0,
+                },
+                ("2026-08-31", "sz000002"): {
+                    "name": "万科A", "open": 24.1, "close": 23.0,
+                },
+            },
+            ["2026-08-27", "2026-08-28", "2026-08-31"],
+        )
+        self.book = PortfolioBook(data_root=self._tmp, market=self.market)
+
+    def tearDown(self):
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def test_manual_positions_use_last_friday_close_as_cost(self):
+        self.book.create_manual(
+            composition_id="holdings",
+            name="持仓股",
+            positions=[
+                {"symbol": "sh601398", "quantity": 300},
+                {"symbol": "sz002074", "quantity": 100},
+                {"symbol": "sz002261", "quantity": 100},
+            ],
+            cost_date="2026-08-28",
+        )
+
+        state = self.book.read("holdings")
+
+        self.assertEqual(state["status"], "active")
+        self.assertEqual(state["definition"]["kind"], "holding")
+        self.assertEqual(state["positions"][0]["quantity"], 300)
+        self.assertEqual(state["positions"][0]["cost_price"], 7.86)
+        self.assertEqual(state["positions"][1]["cost_price"], 27.24)
+        self.assertEqual(state["positions"][2]["name"], "拓维信息")
+        self.assertEqual(state["nav_history"], [{"date": "2026-08-28", "nav": 1.0}])
+
+    def test_strategy_order_uses_next_open_equal_lots_and_residual_cash(self):
+        pending = self.book.queue_strategy(
+            strategy_id="factor-fscore-reversal",
+            signal_date="2026-08-27",
+            candidates=[
+                {"symbol": "sh600001", "name": "浦发银行", "factor_score": 9.1},
+                {"symbol": "sz000002", "name": "万科A", "factor_score": 8.4},
+            ],
+        )
+
+        self.assertEqual(pending["status"], "pending")
+        self.assertEqual(pending["pending_order"]["execution_date"], "2026-08-28")
+        self.assertEqual(pending["cash"], 1_000_000)
+
+        self.book.settle("2026-08-28")
+        state = self.book.read("strategy:factor-fscore-reversal")
+
+        self.assertEqual(state["status"], "active")
+        self.assertEqual([row["quantity"] for row in state["positions"]], [50000, 20000])
+        self.assertEqual([row["cost_price"] for row in state["positions"]], [10.0, 25.0])
+        self.assertEqual(state["cash"], 0.0)
+        self.assertEqual(len(state["transactions"]), 2)
+
+    def test_settlement_does_not_force_a_lot_above_allocated_capital(self):
+        self.book.queue_strategy(
+            strategy_id="small-capital",
+            signal_date="2026-08-27",
+            candidates=[{"symbol": "sh600001", "name": "浦发银行"}],
+            capital=99,
+        )
+
+        self.book.settle("2026-08-28")
+        state = self.book.read("strategy:small-capital")
+
+        self.assertEqual(state["positions"][0]["quantity"], 0)
+        self.assertEqual(state["cash"], 99.0)
+
+    def test_missing_open_leaves_pending_order_unchanged(self):
+        self.book.queue_strategy(
+            strategy_id="missing-open",
+            signal_date="2026-08-27",
+            candidates=[{"symbol": "sz000003", "name": "缺失开盘价"}],
+        )
+        path = self._tmp / "portfolio" / "compositions" / "strategy:missing-open.json"
+        before = path.read_text(encoding="utf-8")
+
+        with self.assertRaisesRegex(PortfolioError, "opening price"):
+            self.book.settle("2026-08-28")
+
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.book.read("strategy:missing-open")["status"], "pending")
+
+    def test_repeated_queue_settlement_and_marking_are_idempotent(self):
+        first = self.book.queue_strategy(
+            strategy_id="stable",
+            signal_date="2026-08-27",
+            candidates=[{"symbol": "sh600001", "name": "浦发银行"}],
+        )
+        second = self.book.queue_strategy(
+            strategy_id="stable",
+            signal_date="2026-08-27",
+            candidates=[{"symbol": "sh600001", "name": "浦发银行"}],
+        )
+
+        self.assertEqual(second, first)
+
+        self.book.settle("2026-08-28")
+        settled = self.book.read("strategy:stable")
+        self.book.settle("2026-08-28")
+        self.assertEqual(self.book.read("strategy:stable"), settled)
+
+        self.book.mark_to_market("2026-08-28")
+        self.book.mark_to_market("2026-08-28")
+        self.book.mark_to_market("2026-08-31")
+        state = self.book.read("strategy:stable")
+
+        self.assertEqual(len(state["transactions"]), 1)
+        self.assertEqual(
+            state["nav_history"],
+            [
+                {"date": "2026-08-28", "nav": 1.05},
+                {"date": "2026-08-31", "nav": 1.1},
+            ],
+        )
+        self.assertEqual(state["positions"][0]["current_price"], 11.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
