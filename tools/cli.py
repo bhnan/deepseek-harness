@@ -23,7 +23,7 @@ def _add_date_args(p: argparse.ArgumentParser, with_start_end: bool = True) -> N
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m tools", description="A股数据访问 CLI（只读）")
+    p = argparse.ArgumentParser(prog="python -m tools", description="A股数据访问与受控组合 CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     # 层 1
@@ -54,6 +54,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--date", required=True)
     sp = sub.add_parser("signals", help="策略信号扫描结果")
     sp.add_argument("--date", required=True)
+
+    # 受控写入：手工组合必须明确持仓；策略组合只读取归档信号。
+    sp = sub.add_parser("portfolio-create", help="从显式持仓创建手工组合")
+    sp.add_argument("--request", required=True, help="JSON: {id,name,cost_date,positions}")
+    sp = sub.add_parser("portfolio-create-from-strategy", help="从归档策略信号排队创建模拟组合")
+    sp.add_argument("--strategy-id", required=True)
+    sp.add_argument("--signal-date", required=True)
 
     # 层 2 个股专题
     sp = sub.add_parser("stock-news", help="个股相关新闻/公告（区间）")
@@ -158,6 +165,17 @@ def dispatch(args) -> dict:
         from tools.snapshot import signals
 
         return signals(args.date)
+    if args.cmd == "portfolio-create":
+        from tools.portfolio import create_manual
+
+        return create_manual(args.request)
+    if args.cmd == "portfolio-create-from-strategy":
+        from tools.portfolio import create_from_strategy
+
+        return create_from_strategy(
+            strategy_id=args.strategy_id,
+            signal_date=args.signal_date,
+        )
     if args.cmd == "stock-news":
         from tools.stock_extra import stock_news
 
