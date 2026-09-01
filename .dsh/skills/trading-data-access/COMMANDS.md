@@ -26,6 +26,17 @@ tools events --date D                  # 公告/快讯
 tools signals --date D                 # 策略信号扫描结果
 ```
 
+## 组合账本（受控写入）
+
+    tools portfolio-create --request <手工组合请求 JSON>
+    tools portfolio-create-from-strategy --strategy-id <已归档策略 ID> --signal-date <信号交易日>
+
+手工请求必须包含 id、name、cost_date 和 positions[{symbol,quantity,name?}]。成本价只能由 cost_date 的收盘价计算；不接受价格或权重字段。
+
+策略模拟组合只能读取 data/signals/<signal_date>/signals.json 中该 strategy_id 的 derived.constituents。信号日收盘决定，下一个交易日开盘成交，初始资金 1,000,000 元、目标等权、100 股整手向下取整，余数留作现金。
+
+DSH 工具名：trading_create_composition 与 trading_create_composition_from_strategy。两者都会写组合账本；先按 TOOL_CATALOG.md 核对前置条件。
+
 ## 层 2 — 个股专题
 
 ```bash

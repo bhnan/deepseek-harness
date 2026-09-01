@@ -87,3 +87,16 @@ cat lab/strategies/index.json
 | 当日涨跌幅 | `derived.change_pct` |
 | 持仓列表 | `derived.constituents[]`（symbol + name + weight）|
 | DSL 规则 | `derived.dsl_rules`（fatigue/repair/pairing）|
+
+## 6. 从归档信号创建模拟组合
+
+当用户要求把策略结果变成模拟盘时，不要从对话中重写股票列表。先调用 trading_signals 确认归档的 strategy_id、日期和 derived.constituents，然后调用 trading_create_composition_from_strategy。
+
+该工具只接收 strategy_id 和 signal_date，组合账本会记录如下时序：
+
+1. 信号日在收盘后确定候选。
+2. 下一个交易日在开盘价成交。
+3. 初始资金固定为 1,000,000 元；候选目标等权，实际买入按 100 股整手向下取整，余数保留现金。
+4. 每日收盘以收盘价记录净值；组合看板和后续分析都读取同一组合账本。
+
+若用户要求初始化已有真实持仓，则改用 trading_create_composition，传明确的股票、数量和成本日期；不要混用两种创建方式。
