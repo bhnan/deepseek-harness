@@ -501,6 +501,9 @@ def write_combined_portfolio(trading_date: str) -> None:
                 pnl_pct = round(pnl_pct, 2)
                 daily_pnl = round(qty_scaled * (cur_px - prev_px), 2)
 
+                # 个股净值 = 当前市值 ÷ 实际投入成本
+                stock_nav = round(mkt_value / cost_total, 6) if cost_total > 0 else 0.0
+
                 positions.append({
                     "symbol": sym,
                     "name": name,
@@ -512,6 +515,7 @@ def write_combined_portfolio(trading_date: str) -> None:
                     "profit": profit,
                     "pnl_pct": pnl_pct,
                     "daily_pnl": daily_pnl,
+                    "stock_nav": stock_nav,
                     "derived": {
                         "pnl_pct": pnl_pct,
                         "status": "active",
