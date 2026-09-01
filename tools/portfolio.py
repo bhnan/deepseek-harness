@@ -56,10 +56,11 @@ def create_from_strategy(*, strategy_id: str, signal_date: str) -> dict:
         raise ParamError("strategy_id is required")
     if not signal_date:
         raise ParamError("signal_date is required")
-    candidates = _archived_candidates(strategy_id, signal_date)
+    strategy_name, candidates = _archived_candidates(strategy_id, signal_date)
     try:
         state = _book().queue_strategy(
             strategy_id=strategy_id,
+            strategy_name=strategy_name,
             signal_date=signal_date,
             candidates=candidates,
         )
@@ -81,7 +82,7 @@ def _book() -> PortfolioBook:
     return PortfolioBook(data_root=_util.DATA_ROOT, market=SnapshotMarket(_util.DATA_ROOT))
 
 
-def _archived_candidates(strategy_id: str, signal_date: str) -> list[dict]:
+def _archived_candidates(strategy_id: str, signal_date: str) -> tuple[str, list[dict]]:
     """Load one strategy's persisted candidates instead of accepting caller selections."""
     path = _util.DATA_ROOT / "signals" / signal_date / "signals.json"
     try:
@@ -96,6 +97,9 @@ def _archived_candidates(strategy_id: str, signal_date: str) -> list[dict]:
     strategy = next((item for item in strategies if item.get("strategy_id") == strategy_id), None)
     if not strategy:
         raise DataError(f"strategy {strategy_id} is absent from signal archive {signal_date}")
+    strategy_name = strategy.get("strategy_name")
+    if not isinstance(strategy_name, str) or not strategy_name:
+        strategy_name = strategy_id
     constituents = strategy.get("derived", {}).get("constituents")
     if not isinstance(constituents, list) or not constituents:
         raise DataError(f"strategy {strategy_id} has no stock candidates on {signal_date}")
@@ -110,7 +114,7 @@ def _archived_candidates(strategy_id: str, signal_date: str) -> list[dict]:
                 "factor_score": row.get("weight"),
             }
         )
-    return candidates
+    return strategy_name, candidates
 
 
 def _response(state: dict) -> dict:

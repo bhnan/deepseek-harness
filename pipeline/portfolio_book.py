@@ -110,6 +110,7 @@ class PortfolioBook:
         self,
         *,
         strategy_id: str,
+        strategy_name: str | None = None,
         signal_date: str,
         candidates: list[dict],
         capital: float = DEFAULT_INITIAL_CAPITAL,
@@ -119,6 +120,7 @@ class PortfolioBook:
             raise PortfolioError("strategy_id is required")
         if not isinstance(capital, (int, float)) or isinstance(capital, bool) or capital <= 0:
             raise PortfolioError("capital must be positive")
+        composition_name = strategy_name if isinstance(strategy_name, str) and strategy_name else strategy_id
         composition_id = f"strategy:{strategy_id}"
         self._validate_composition_id(composition_id)
         normalized = self._normalize_candidates(candidates)
@@ -152,7 +154,7 @@ class PortfolioBook:
             "status": "pending",
             "definition": {
                 "id": composition_id,
-                "name": strategy_id,
+                "name": composition_name,
                 "kind": "simulation",
                 "strategy_id": strategy_id,
                 "initial_capital": self._money(float(capital)),

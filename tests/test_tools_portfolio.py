@@ -88,6 +88,7 @@ class PortfolioCliTest(unittest.TestCase):
             [candidate["symbol"] for candidate in stored["pending_order"]["candidates"]],
             ["sh600001", "sz000002"],
         )
+        self.assertEqual(stored["definition"]["name"], "PE TTM 估值因子")
 
     def test_strategy_command_rejects_caller_supplied_stock_list(self):
         with contextlib.redirect_stderr(io.StringIO()):
