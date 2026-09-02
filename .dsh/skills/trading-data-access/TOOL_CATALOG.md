@@ -2,6 +2,23 @@
 
 本目录是 `trading_*` 工具的任务路由表。先按用户意图选工具，再根据返回字段决定下一步；除受控写入工具外，不要直接读写 `data/`、`lab/` 或组合账本 JSON。
 
+## 标准访问接口（统一入口）
+
+**`trading_data`** 是 A 股数据的**标准只读访问接口**——用与看板 `/api/trading` 完全一致的逻辑资源路径寻址，Agent 无需（也不应）直接读 `data/` 文件。
+
+| 参数 | 说明 |
+|:---|:---|
+| `path` | 逻辑资源路径（必填）：`market/{date}/index_spot.json`、`review/{date}/review.json`、`sector/{date}/sw_l1_spot.json`、`events/{date}/announcements.json`、`signals/{date}/signals.json`、`market/{date}/breadth.json`、`watchlist.json`、`stock/{code}/daily.json`、`sector/{code}/daily.json`、`index/{code}/daily.json`、`aggregate.json?symbols=...`、`lab/list.json`、`latest.json` 等 |
+| `date` | 可选：填充 `path` 中 `{date}` 占位符（缺省=最近有数据交易日） |
+
+示例：
+- `trading_data(path="market/{date}/index_spot.json")` → 最近一天 5 大指数
+- `trading_data(path="review/{date}/review.json")` → 最近复盘
+- `trading_data(path="stock/sz002074/daily.json")` → 个股日线 K 线
+- `trading_data(path="aggregate.json?symbols=sz002074,sh601398")` → 等权净值 K 线
+
+**与语义命令工具的关系**：`trading_data` 是通用标准入口（按路径取任意已落盘资产 + 看板派生接口）；下方的语义命令工具（`trading_market`/`trading_series`/`trading_stock_profile` 等）是按任务封装的便捷形态。简单取数优先 `trading_data`，复杂分析用语义工具。寻址与看板 `data/` 布局一致，`{date}` 可替换为具体日期。
+
 ## 先按任务选工具
 
 | 用户目标 | 第一步 | 常见下一步 | 不要直接做 |
