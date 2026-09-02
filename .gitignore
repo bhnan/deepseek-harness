@@ -36,3 +36,7 @@ lab/
 ._*
 *.log
 .worktrees/
+
+# 构建缓存/临时上传
+.npm-cache/
+uploads/
