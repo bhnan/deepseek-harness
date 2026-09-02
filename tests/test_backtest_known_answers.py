@@ -55,7 +55,10 @@ class KnownAnswerTest(unittest.TestCase):
         buy = [t for t in result.trades if t.side == "buy"][0]
         self.assertEqual(buy.price, 10.5, "成交价 = t+1 开盘价（已含跳空），跳空段收益不归策略")
         # 收益 = 买入 10.5 → 收盘 11.5，扣除买入佣金；不含 10.0 → 10.5 的跳空段
-        self.assertAlmostEqual(result.equity.iloc[-1], (1 - 0.0005) * (11.5 / 10.5), places=4)
+        # 佣金引用引擎当前默认（1aa805d 起 commission_open = 0.00031），不硬编码
+        from backtest.engine import DEFAULT_EXECUTION
+        self.assertAlmostEqual(result.equity.iloc[-1],
+                               (1 - DEFAULT_EXECUTION["commission_open"]) * (11.5 / 10.5), places=4)
 
     # ---------- 案例 2：涨停封板 ----------
     def test_limit_up_buy_rejected(self):
