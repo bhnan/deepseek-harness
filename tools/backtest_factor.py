@@ -206,10 +206,17 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
     financials = labdata.load_factor_panel()
     pe_ttm_wide = labdata.load_pe_ttm_wide(covered, start, end)
     fscore_wide = labdata.load_fscore_wide(covered, start, end)
+    # 加载原始财务数据（用于 roa/market_cap/asset_growth）
+    fscore_raw = labdata.load_fscore_raw(covered) if any(m in factor.get("metric","") for m in ["roa","asset_growth","market_cap"]) else None
+    factor_raw = labdata.load_factor_panel_raw(covered) if "market_cap" in factor.get("metric","") else None
+    balance_raw = labdata.load_balance_raw(covered) if "asset_growth" in factor.get("metric","") else None
     data = MarketData(closes, opens, financials=financials,
                       volumes=volumes, market_closes=market,
                       pe_ttm_panel=pe_ttm_wide,
-                      fscore_panel=fscore_wide)
+                      fscore_panel=fscore_wide,
+                      fscore_raw=fscore_raw,
+                      factor_raw=factor_raw,
+                      balance_raw=balance_raw)
     payload, result = _run_template(data, covered, start, end, factor, rebalance,
                                     top_n, order, pos_filter, filter_expr,
                                     benchmark, in_sample_end)

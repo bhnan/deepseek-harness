@@ -20,7 +20,10 @@ class AsOfView:
                  volumes: pd.DataFrame | None = None,
                  market_closes: pd.DataFrame | None = None,
                  pe_ttm_panel: pd.DataFrame | None = None,
-                 fscore_panel: pd.DataFrame | None = None):
+                 fscore_panel: pd.DataFrame | None = None,
+                 fscore_raw: pd.DataFrame | None = None,
+                 factor_raw: pd.DataFrame | None = None,
+                 balance_raw: pd.DataFrame | None = None):
         self._day = day
         self._closes = closes[closes.index <= day]
         self._opens = opens[opens.index <= day]
@@ -36,6 +39,9 @@ class AsOfView:
         self._fscore_panel = fscore_panel
         if fscore_panel is not None:
             self._fscore_panel = fscore_panel[fscore_panel.index <= day]
+        self._fscore_raw = fscore_raw
+        self._factor_raw = factor_raw
+        self._balance_raw = balance_raw
 
     def volumes(self) -> pd.DataFrame | None:
         """index ≤ day 的成交量（date × symbol）；未装载返回 None。"""
@@ -114,6 +120,43 @@ class AsOfView:
             return None
         return float(series.iloc[-1])
 
+    def roa(self, symbol: str) -> float | None:
+        """该股票截至决策日的最新 ROA（来自 fscore panel 的 roa 字段，不是 float score 列）。"""
+        if getattr(self, '_fscore_raw', None) is None:
+            return None
+        df = self._fscore_raw
+        rows = df[(df["symbol"] == symbol) & (df["notice_date"] <= self._day)]
+        if rows.empty:
+            return None
+        latest = rows.sort_values("notice_date").iloc[-1]
+        return float(latest["roa"]) if pd.notna(latest.get("roa")) else None
+
+    def market_cap(self, symbol: str) -> float | None:
+        """该股票截至决策日的最新总市值（亿）。"""
+        if getattr(self, '_factor_raw', None) is None:
+            return None
+        df = self._factor_raw
+        rows = df[(df["symbol"] == symbol) & (df["notice_date"] <= self._day)]
+        if rows.empty:
+            return None
+        latest = rows.sort_values("notice_date").iloc[-1]
+        return float(latest["market_cap_yi"]) if pd.notna(latest.get("market_cap_yi")) else None
+
+    def asset_growth(self, symbol: str) -> float | None:
+        """该股票总资产同比增速（来自 balance_sheet 的 TOTAL_ASSETS_YOY，百分比/100）。"""
+        if getattr(self, '_balance_raw', None) is None:
+            return None
+        df = self._balance_raw
+        rows = df[(df["symbol"] == symbol) & (df["notice_date"] <= self._day)]
+        if rows.empty:
+            return None
+        latest = rows.sort_values("notice_date").iloc[-1]
+        # TOTAL_ASSETS_YOY 已同比(%/100)，直接返回
+        val = latest.get("TOTAL_ASSETS_YOY")
+        if val is None or (isinstance(val, float) and val != val):
+            return None
+        return float(val) / 100.0  # 百分比转小数
+
 
 class MarketData:
     """回测数据容器。策略代码永远接触不到本对象——engine 只把 AsOfView 交给策略。"""
@@ -125,7 +168,10 @@ class MarketData:
                  volumes: pd.DataFrame | None = None,
                  market_closes: pd.DataFrame | None = None,
                  pe_ttm_panel: pd.DataFrame | None = None,
-                 fscore_panel: pd.DataFrame | None = None):
+                 fscore_panel: pd.DataFrame | None = None,
+                 fscore_raw: pd.DataFrame | None = None,
+                 factor_raw: pd.DataFrame | None = None,
+                 balance_raw: pd.DataFrame | None = None):
         self.closes = closes.sort_index()
         self.opens = opens.sort_index() if opens is not None else self.closes.copy()
         self.financials = financials
@@ -135,13 +181,17 @@ class MarketData:
         self.market_closes = market_closes.sort_index() if market_closes is not None else None
         self.pe_ttm_panel = pe_ttm_panel.sort_index() if pe_ttm_panel is not None else None
         self.fscore_panel = fscore_panel.sort_index() if fscore_panel is not None else None
+        self.fscore_raw = fscore_raw
+        self.factor_raw = factor_raw
+        self.balance_raw = balance_raw
         self._log: list[tuple] = []
 
     def as_of(self, day: pd.Timestamp) -> AsOfView:
         return AsOfView(day, self.closes, self.opens, self.financials, self._log,
                         self.sector_closes, self.sector_amounts,
                         self.volumes, self.market_closes,
-                        self.pe_ttm_panel, self.fscore_panel)
+                        self.pe_ttm_panel, self.fscore_panel,
+                        self.fscore_raw, self.factor_raw, self.balance_raw)
 
     def access_log(self) -> list[tuple]:
         return list(self._log)

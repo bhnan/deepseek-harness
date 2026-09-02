@@ -23,7 +23,8 @@ ALLOWED_METRICS = {"return", "ma_ratio", "rank", "notice_date",
                    "drawdown_recovered", "slope_decay", "slope_repair",
                    "volatility", "high_gap", "pos_ratio", "volume_ratio",
                    "beta", "resid_momentum",
-                   "pe_ttm", "fscore"}
+                   "pe_ttm", "fscore",
+                    "roa", "market_cap", "asset_growth"}
 ALLOWED_OPS = {">", "<", ">=", "<=", "==", "!=", "cross_above", "cross_below"}
 
 
@@ -113,6 +114,15 @@ def _leaf_value(expression: dict, view, symbol: str, universe: list[str]) -> flo
     if metric == "fscore":
         # 基本面综合评分：快速直接索引（wide panel）
         return view.fscore(symbol) or float("nan")
+    if metric == "roa":
+        # ROA（总资产收益率）：来自 fscore panel 的 roa 字段
+        return view.roa(symbol) or float("nan")
+    if metric == "market_cap":
+        # 总市值（亿）：来自 factor panel 的 market_cap_yi
+        return view.market_cap(symbol) or float("nan")
+    if metric == "asset_growth":
+        # 总资产增长率：来自 financials panel 的总资产同比
+        return view.asset_growth(symbol) or float("nan")
     if metric in ("volatility", "high_gap", "pos_ratio"):
         if metric == "high_gap":
             # 近 N 日含当日：只需 N 个点

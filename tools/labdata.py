@@ -212,3 +212,99 @@ def load_market_closes(code: str = "sh000905") -> pd.DataFrame:
     s = df.set_index("date")["close"].astype(float)
     s.index = pd.to_datetime(s.index)
     return s.sort_index().to_frame("close")
+
+
+def load_fscore_raw(symbols: list[str]) -> pd.DataFrame | None:
+    """加载原始 fscore panel 数据（含 roa/gross_margin/leverage），用于 roa metric。"""
+    p = DATA_ROOT / "pit_financial" / "fscore_panel_all.parquet"
+    if not p.exists():
+        return None
+    df = pd.read_parquet(p)
+    if df.empty:
+        return None
+    def _add_prefix(code: str) -> str:
+        if code.startswith(("sh", "sz", "bj")):
+            return code
+        if code.startswith("6") or code.startswith("9"):
+            return f"sh{code}"
+        if code.startswith(("4", "8")):
+            return f"bj{code}"
+        return f"sz{code}"
+    df["symbol"] = df["symbol"].astype(str).apply(_add_prefix)
+    df = df[df["symbol"].isin(symbols)].copy()
+    if df.empty:
+        return None
+    df["notice_date"] = pd.to_datetime(df["notice_date"])
+    df["report_period"] = pd.to_datetime(df["report_period"])
+    return df
+
+
+def load_factor_panel_raw(symbols: list[str]) -> pd.DataFrame | None:
+    """加载原始 factor panel 数据（含 market_cap_yi/pb/pe_ttm），用于 market_cap metric。"""
+    p = DATA_ROOT / "pit_financial" / "factor_panel_all.parquet"
+    if not p.exists():
+        return None
+    df = pd.read_parquet(p)
+    if df.empty:
+        return None
+    # 标准化前缀：纯数字 → sh/sz/bj
+    def _add_prefix(code: str) -> str:
+        if code.startswith(("sh", "sz", "bj")):
+            return code
+        if code.startswith("6") or code.startswith("9"):
+            return f"sh{code}"
+        if code.startswith(("4", "8")):
+            return f"bj{code}"
+        return f"sz{code}"
+    df["symbol"] = df["symbol"].astype(str).apply(_add_prefix)
+    df = df[df["symbol"].isin(symbols)].copy()
+    if df.empty:
+        return None
+    df["notice_date"] = pd.to_datetime(df["notice_date"])
+    return df
+
+
+def load_balance_raw(symbols: list[str]) -> pd.DataFrame | None:
+    """加载资产负债表原始 CSV（含 TOTAL_ASSETS 和 TOTAL_ASSETS_YOY），用于 asset_growth metric。"""
+    rows = []
+    bs_dir = DATA_ROOT / "pit_financial" / "raw_balance_sheets"
+    if not bs_dir.is_dir():
+        return None
+    # CSV 文件名格式为 SH600519.csv / SZ000001.csv / BJ920000.csv
+    # B1 符号为 sh600519 / sz000001 / bj920000
+    for sym in symbols:
+        prefix = sym[:2].upper()
+        code = sym[2:]
+        csv_path = bs_dir / f"{prefix}{code}.csv"
+        if not csv_path.exists():
+            continue
+        try:
+            df = pd.read_csv(csv_path, dtype=str, low_memory=False, usecols=[
+                "SECURITY_CODE", "REPORT_DATE", "NOTICE_DATE",
+                "TOTAL_ASSETS", "TOTAL_ASSETS_YOY"
+            ])
+        except (ValueError, KeyError):
+            try:
+                df = pd.read_csv(csv_path, dtype=str, low_memory=False)
+                needed = [c for c in ["SECURITY_CODE", "REPORT_DATE", "NOTICE_DATE",
+                                      "TOTAL_ASSETS", "TOTAL_ASSETS_YOY"] if c in df.columns]
+                df = df[needed]
+            except Exception:
+                continue
+        except Exception:
+            continue
+        if df.empty:
+            continue
+        df["symbol"] = sym
+        df["NOTICE_DATE"] = pd.to_datetime(df["NOTICE_DATE"])
+        cols_num = ["TOTAL_ASSETS", "TOTAL_ASSETS_YOY"]
+        for c in cols_num:
+            if c in df.columns:
+                df[c] = pd.to_numeric(df[c], errors="coerce")
+        rows.append(df[["symbol", "NOTICE_DATE", "TOTAL_ASSETS", "TOTAL_ASSETS_YOY"]])
+    if not rows:
+        return None
+    result = pd.concat(rows, ignore_index=True)
+    result = result.rename(columns={"NOTICE_DATE": "notice_date"})
+    result = result.sort_values(["symbol", "notice_date"])
+    return result
