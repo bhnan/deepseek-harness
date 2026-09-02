@@ -128,7 +128,7 @@ def _all_daily(day):
     failed = []
     for i, s in enumerate(symbols):
         try:
-            fetch_daily(s, adjust="hfq")
+            fetch_daily(s, adjust="hfq", asof=day)
             count_fetched += 1
         except Exception as e:
             failed.append(s)

@@ -66,7 +66,7 @@ def update(trading_date: str, rate: float = 0.6) -> dict:
         if s in CDR_SYMBOLS:
             continue
         try:
-            fetch_daily(s, adjust="hfq")
+            fetch_daily(s, adjust="hfq", asof=trading_date)
             count += 1
         except Exception as e:
             failed.append(s)
