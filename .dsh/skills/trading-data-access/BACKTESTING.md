@@ -45,6 +45,9 @@ tools backtest-factor --factor '{"metric":"return","args":{"window":5}}' \
 | `resid_momentum` | `{"window":120}` | 残差动量（剔除 beta）|
 | `pe_ttm` | `{}` | 市盈率（PE_TTM 估值因子）|
 | `fscore` | `{}` | Piotroski F-score（0-9 基本面评分）|
+| `market_cap` | `{}` | 总市值（亿）——**规模/小盘因子**（`--order asc` = 持最小市值，小盘溢价；`desc` = 持最大市值）|
+| `roa` | `{}` | 总资产收益率（ROA，PIT 最新披露）|
+| `asset_growth` | `{}` | 总资产同比增速（资产增长效应）|
 
 ## 可用 Filter
 
