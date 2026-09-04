@@ -35,11 +35,20 @@ tools signals --date D                 # 策略信号扫描结果
 
 手工请求必须包含 id、name、cost_date 和 positions[{symbol,quantity,name?}]。成本价只能由 cost_date 的收盘价计算；不接受价格或权重字段。
 
-close/remove 是组合生命周期管理：close 后 mark_to_market 跳过（status=closed），remove 把最终状态归档到 backups 后从账本移除；两者都拒绝有未成交订单（pending）的组合。这两个命令目前仅 CLI 可用（未注册为 DSH 工具）。
+close/remove 是组合生命周期管理：close 后 mark_to_market 跳过（status=closed），remove 把最终状态归档到 backups 后从账本移除；两者都拒绝有未成交订单（pending）的组合。DSH 工具名：trading_close_composition 与 trading_remove_composition。
 
 策略模拟组合只能读取 data/signals/<signal_date>/signals.json 中该 strategy_id 的 derived.constituents。信号日收盘决定，下一个交易日开盘成交，初始资金 1,000,000 元、目标等权、100 股整手向下取整，余数留作现金。
 
 DSH 工具名：trading_create_composition 与 trading_create_composition_from_strategy。两者都会写组合账本；先按 TOOL_CATALOG.md 核对前置条件。
+
+## 实验室关联链路（lineage）
+
+```bash
+tools lineage --check                 # 一致性校验：孤儿节点/断链/反向索引漂移/注册表漂移
+tools lineage --idea idea_014         # 派生某 idea 的完整链路（信号→策略→组合）
+```
+
+关联关系的唯一事实来源是各文件的原生键：`signal.idea_id`、`strategy.idea_id/signal_id`、`composition.definition.strategy_id`；`idea.linked_signals/linked_strategies` 仅为看板展示维护的反向索引（lab-sync signal 会自动追加，lineage --check 会发现漂移）。
 
 ## 层 2 — 个股专题
 

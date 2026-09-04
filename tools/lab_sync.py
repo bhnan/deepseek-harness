@@ -139,6 +139,17 @@ def cmd_signal(idea_id: str, data: dict) -> dict:
 
     # 走 lifecycle/store.py 的 schema 校验 + 版本化管理
     store.save_definition("signal", sig)
+
+    # 反向索引：把新 signal 追加进 idea.linked_signals（保持单一事实来源为 signal.idea_id，
+    # linked_signals 仅为看板展示维护；已存在则跳过）
+    idea_path = LAB_ROOT / "ideas" / f"{idea_id}.json"
+    if idea_path.exists():
+        idea = _load_idea(idea_id)
+        linked = idea.setdefault("linked_signals", [])
+        if not any(isinstance(e, dict) and e.get("id") == sig_id for e in linked):
+            linked.append({"id": sig_id, "name": sig.get("name"), "status": "active"})
+            _write_json(idea_path, idea)
+
     return {"action": "signal_create", "signal_id": sig_id, "idea_id": idea_id, "version": 1}
 
 

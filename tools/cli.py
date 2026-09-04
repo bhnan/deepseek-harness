@@ -66,6 +66,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--reason", default="", help="关闭原因（可选）")
     sp = sub.add_parser("portfolio-remove", help="删除组合：最终状态归档至 portfolio/backups 后移除")
     sp.add_argument("--composition-id", required=True)
+    sp = sub.add_parser("lineage", help="Idea→Signal→Strategy→Composition 链路派生与一致性校验")
+    sp.add_argument("--idea", default=None, help="只看某个 idea 的链路")
+    sp.add_argument("--check", action="store_true", help="附带一致性校验")
 
     # 层 2 个股专题
     sp = sub.add_parser("stock-news", help="个股相关新闻/公告（区间）")
@@ -192,6 +195,10 @@ def dispatch(args) -> dict:
         from tools.portfolio import remove_composition
 
         return remove_composition(composition_id=args.composition_id)
+    if args.cmd == "lineage":
+        from tools.lineage import run as lineage_run
+
+        return lineage_run(idea_id=args.idea, check=args.check)
     if args.cmd == "stock-news":
         from tools.stock_extra import stock_news
 
