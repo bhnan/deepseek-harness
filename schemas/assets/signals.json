@@ -66,7 +66,7 @@
                     }
                   },
                   "signal_note": { "type": "string", "description": "触发/观察说明（原 rationale 语义）" },
-                  "dsl_status": { "type": "string", "enum": ["executed", "error"], "description": "DSL 策略执行状态；legacy 策略无此字段" },
+                  "dsl_status": { "type": "string", "enum": ["executed", "error", "disabled"], "description": "DSL 策略执行状态；disabled=策略已停用（保留最后组合快照，不每日扫描）；legacy 策略无此字段" },
                   "dsl_rules": {
                     "type": "object",
                     "description": "DSL 规则人类可读文本（fatigue/repair/pairing），供前端展示，不重复存原始 JSON",

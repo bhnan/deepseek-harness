@@ -61,6 +61,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("portfolio-create-from-strategy", help="从归档策略信号排队创建模拟组合")
     sp.add_argument("--strategy-id", required=True)
     sp.add_argument("--signal-date", required=True)
+    sp = sub.add_parser("portfolio-close", help="关闭（冻结）组合：保留账本，停止每日估值")
+    sp.add_argument("--composition-id", required=True)
+    sp.add_argument("--reason", default="", help="关闭原因（可选）")
+    sp = sub.add_parser("portfolio-remove", help="删除组合：最终状态归档至 portfolio/backups 后移除")
+    sp.add_argument("--composition-id", required=True)
 
     # 层 2 个股专题
     sp = sub.add_parser("stock-news", help="个股相关新闻/公告（区间）")
@@ -176,6 +181,17 @@ def dispatch(args) -> dict:
             strategy_id=args.strategy_id,
             signal_date=args.signal_date,
         )
+    if args.cmd == "portfolio-close":
+        from tools.portfolio import close_composition
+
+        return close_composition(
+            composition_id=args.composition_id,
+            reason=args.reason or "",
+        )
+    if args.cmd == "portfolio-remove":
+        from tools.portfolio import remove_composition
+
+        return remove_composition(composition_id=args.composition_id)
     if args.cmd == "stock-news":
         from tools.stock_extra import stock_news
 

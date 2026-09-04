@@ -93,14 +93,25 @@ def _load_idea(idea_id: str) -> dict:
 # ── 子命令 ──────────────────────────────────────────────────────────────────
 
 def cmd_idea(idea_id: str, data: dict) -> dict:
-    """更新 Idea 状态/备注。"""
+    """更新 Idea。允许合并的字段白名单：status/note/verdict/updated_at/title/description/
+    validation_summary/linked_signals/linked_strategies。其余字段忽略（防误写）。"""
     idea = _load_idea(idea_id)
-    if "status" in data:
-        idea["status"] = data["status"]
-    if "note" in data:
-        idea["note"] = data["note"]
+    allowed = {
+        "status", "note", "verdict", "updated_at", "title", "description",
+        "validation_summary", "linked_signals", "linked_strategies",
+    }
+    merged = []
+    for key in allowed:
+        if key in data:
+            idea[key] = data[key]
+            merged.append(key)
     _write_json(LAB_ROOT / "ideas" / f"{idea_id}.json", idea)
-    return {"action": "idea_update", "idea_id": idea_id, "status": idea.get("status")}
+    return {
+        "action": "idea_update",
+        "idea_id": idea_id,
+        "status": idea.get("status"),
+        "merged_fields": merged,
+    }
 
 
 def cmd_signal(idea_id: str, data: dict) -> dict:

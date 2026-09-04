@@ -116,7 +116,7 @@ def _patch_from_spot(trading_date: str, covered: list[str],
 
 
 def list_strategies() -> list[dict]:
-    """读取 lab/strategies 注册表，返回 [{strategy_id, strategy_name, version, has_dsl, signal_type, path}]。"""
+    """读取 lab/strategies 注册表，返回 [{strategy_id, strategy_name, version, has_dsl, signal_type, enabled, path}]。"""
     if not STRATEGIES_INDEX.exists():
         return []
     ids = json.loads(STRATEGIES_INDEX.read_text(encoding="utf-8")).get("strategies", [])
@@ -129,15 +129,32 @@ def list_strategies() -> list[dict]:
         if latest:
             sj_path = base / latest / "strategy.json"
             sj = json.loads(sj_path.read_text(encoding="utf-8")) if sj_path.exists() else None
+        scan_config = (sj or {}).get("scan_config") or {}
         out.append({
             "strategy_id": sid,
             "strategy_name": sj.get("strategy_schema", {}).get("identity", {}).get("name", sid) if sj else sid,
             "version": latest,
             "has_dsl": bool(sj and (sj.get("expression") or sj.get("signal_type") == "factor_ranking")),
             "signal_type": (sj or {}).get("signal_type", "sector_rotation"),
+            "enabled": bool(scan_config.get("enabled", True)),
             "definition": sj,
         })
     return out
+
+
+# ---------------- 可拔插信号扫描注册表 ----------------
+# 每种 signal_type 注册一个 handler：handler(strategy_entry, trading_date, book) -> derived dict。
+# 新增信号类型只需 @register_scan("...") 注册实现，collect_signals 主循环无需修改。
+
+SCAN_HANDLERS: dict[str, "callable"] = {}
+
+
+def register_scan(signal_type: str):
+    """注册某 signal_type 的扫描 handler（装饰器）。"""
+    def _deco(fn):
+        SCAN_HANDLERS[signal_type] = fn
+        return fn
+    return _deco
 
 
 # ---------------- 板块轮动 DSL 扫描 ----------------
@@ -404,6 +421,7 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
         pass
     pe_ttm_wide = labdata.load_pe_ttm_wide(covered, start=start, end=end.strftime("%Y-%m-%d"))
     fscore_wide = labdata.load_fscore_wide(covered, start=start, end=end.strftime("%Y-%m-%d"))
+    factor_raw = labdata.load_factor_panel_raw(covered)
 
     # 补丁：如果 hfq parquet 尚未覆盖 trading_date（非 B1 股票），用 a_spot.json 最新价补充
     ts_td = pd.Timestamp(trading_date)
@@ -422,7 +440,8 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
             print(f"    [scan] closes patch: 用 a_spot 补充 {trading_date} ({spot_patch.dropna().shape[0]} 只)")
 
     md = MarketData(closes, opens, volumes=volumes, market_closes=market,
-                    pe_ttm_panel=pe_ttm_wide, fscore_panel=fscore_wide)
+                    pe_ttm_panel=pe_ttm_wide, fscore_panel=fscore_wide,
+                    factor_raw=factor_raw)
 
     # 定位决策日（日期在数据范围内）
     as_of_day = closes.index[-1]
@@ -601,74 +620,109 @@ def _performance_curve(state: dict | None) -> list[dict]:
     ]
 
 
+def _frozen_derived(book: PortfolioBook, strategy_id: str) -> dict:
+    """停用策略的冻结展示：保留最后组合快照与净值曲线，但不扫描、不排队。"""
+    derived: dict = {
+        "signal_note": "策略已停用 · 保留最后组合快照，不每日扫描",
+        "dsl_status": "disabled",
+    }
+    state = _strategy_state(book, strategy_id)
+    if state:
+        curve = _performance_curve(state)
+        if curve:
+            derived["performance_curve"] = curve
+        rows = state.get("positions", [])
+        if rows:
+            derived["constituents"] = _signal_rows(rows)
+    return derived
+
+
+@register_scan("factor_ranking")
+def _scan_factor_ranking(s: dict, trading_date: str, book: PortfolioBook) -> dict:
+    """因子排序型策略：扫描日选股排队，非扫描日沿用已执行组合。"""
+    defn = s["definition"]
+    fs = defn.get("factor_signal") or {}
+    rebalance = fs.get("rebalance", "monthly")
+    scan_freq = defn.get("scan_config", {}).get("frequency", rebalance)
+
+    state = _strategy_state(book, s["strategy_id"])
+    if state is None:
+        is_scan_day = True
+    elif state.get("pending_order"):
+        is_scan_day = state["pending_order"].get("signal_date") == trading_date
+    else:
+        is_scan_day = rebalance_due(
+            pd.Timestamp(trading_date), trading_calendar(), scan_freq
+        )
+
+    if is_scan_day:
+        derived = run_stock_factor_scan(defn, trading_date)
+        candidates = derived.get("constituents") or []
+        if candidates:
+            state = book.queue_strategy(
+                strategy_id=s["strategy_id"],
+                signal_date=trading_date,
+                candidates=candidates,
+            )
+            pending = state.get("pending_order")
+            if pending:
+                derived["signal_note"] = (
+                    f"{derived['signal_note']} · 已排队 {pending['execution_date']} 开盘执行"
+                )
+    else:
+        pending = state.get("pending_order") if state else None
+        rows = pending.get("candidates", []) if pending else state.get("positions", [])
+        last_scan = load_latest_scan(s["strategy_id"])
+        dsl_rules = last_scan.get("dsl_rules") if last_scan else None
+        if not dsl_rules:
+            dsl_rules = {"fatigue": "", "repair": "", "pairing": f"调仓频率: {scan_freq}"}
+        if pending:
+            note = f"等待 {pending['execution_date']} 开盘执行，尚未持仓"
+        elif rows:
+            as_of = (state.get("nav_history") or [{"date": "?"}])[-1]["date"]
+            note = f"非扫描日（{scan_freq}）· 沿用 {as_of} 已执行组合"
+        else:
+            note = "初始定仓中，尚无可展示组合"
+        derived = {
+            "signal_note": note,
+            "dsl_status": "executed",
+            "constituents": _signal_rows(rows),
+            "dsl_rules": dsl_rules,
+        }
+
+    curve = _performance_curve(state)
+    if curve:
+        derived["performance_curve"] = curve
+    return derived
+
+
+@register_scan("sector_rotation")
+def _scan_sector_rotation(s: dict, trading_date: str, book: PortfolioBook) -> dict:
+    """板块轮动型策略：DSL 疲劳/修复配对扫描。"""
+    return run_sector_rotation_scan(s["definition"], trading_date)
+
+
 def collect_signals(trading_date: str) -> Path:
     """A13：启用策略的当日快照。DSL 策略执行扫描，legacy 策略列示。"""
     book = composition_book(DATA_ROOT)
     strategies = []
+    scanned = 0
     for s in list_strategies():
         entry = {"strategy_id": s["strategy_id"], "strategy_name": s["strategy_name"]}
         derived = {}
-        if s["has_dsl"] and s["definition"]:
+        if not s.get("enabled", True):
+            # 停用策略：保留展示（最后组合 + 净值曲线），不扫描、不排队、不计入 scanned_count
+            derived = _frozen_derived(book, s["strategy_id"])
+        elif s["has_dsl"] and s["definition"]:
             try:
-                st = s.get("signal_type", "sector_rotation")
-                if st == "factor_ranking":
-                    defn = s["definition"]
-                    fs = defn.get("factor_signal") or {}
-                    rebalance = fs.get("rebalance", "monthly")
-                    scan_freq = defn.get("scan_config", {}).get("frequency", rebalance)
-
-                    state = _strategy_state(book, s["strategy_id"])
-                    if state is None:
-                        is_scan_day = True
-                    elif state.get("pending_order"):
-                        is_scan_day = state["pending_order"].get("signal_date") == trading_date
-                    else:
-                        is_scan_day = rebalance_due(
-                            pd.Timestamp(trading_date), trading_calendar(), scan_freq
-                        )
-
-                    if is_scan_day:
-                        derived = run_stock_factor_scan(defn, trading_date)
-                        candidates = derived.get("constituents") or []
-                        if candidates:
-                            state = book.queue_strategy(
-                                strategy_id=s["strategy_id"],
-                                signal_date=trading_date,
-                                candidates=candidates,
-                            )
-                            pending = state.get("pending_order")
-                            if pending:
-                                derived["signal_note"] = (
-                                    f"{derived['signal_note']} · 已排队 {pending['execution_date']} 开盘执行"
-                                )
-                    else:
-                        pending = state.get("pending_order") if state else None
-                        rows = pending.get("candidates", []) if pending else state.get("positions", [])
-                        last_scan = load_latest_scan(s["strategy_id"])
-                        dsl_rules = last_scan.get("dsl_rules") if last_scan else None
-                        if not dsl_rules:
-                            dsl_rules = {"fatigue": "", "repair": "", "pairing": f"调仓频率: {scan_freq}"}
-                        if pending:
-                            note = f"等待 {pending['execution_date']} 开盘执行，尚未持仓"
-                        elif rows:
-                            as_of = (state.get("nav_history") or [{"date": "?"}])[-1]["date"]
-                            note = f"非扫描日（{scan_freq}）· 沿用 {as_of} 已执行组合"
-                        else:
-                            note = "初始定仓中，尚无可展示组合"
-                        derived = {
-                            "signal_note": note,
-                            "dsl_status": "executed",
-                            "constituents": _signal_rows(rows),
-                            "dsl_rules": dsl_rules,
-                        }
-
-                    curve = _performance_curve(state)
-                    if curve:
-                        derived["performance_curve"] = curve
-                else:
-                    derived = run_sector_rotation_scan(s["definition"], trading_date)
+                handler = SCAN_HANDLERS.get(s.get("signal_type", "sector_rotation"))
+                if handler is None:
+                    raise ValueError(f"未注册的信号类型: {s.get('signal_type')}")
+                derived = handler(s, trading_date, book)
+                scanned += 1
             except Exception as e:
                 derived = {"signal_note": f"DSL 扫描失败: {e}", "dsl_status": "error"}
+                scanned += 1
         else:
             derived["signal_note"] = "legacy 结构，无 DSL 表达式（表现字段缺席，不伪造）"
         entry["derived"] = derived
@@ -680,7 +734,7 @@ def collect_signals(trading_date: str) -> Path:
             {"status": "disabled", "scanned_count": 0, "strategies": []},
         )
     # 全量消毒 NaN/Inf → None，确保 JSON 序列化不会因 allow_nan=False 崩溃
-    payload = _sanitize({"status": "scanned", "scanned_count": len(strategies),
+    payload = _sanitize({"status": "scanned", "scanned_count": scanned,
                          "strategies": strategies})
     return _write_signal_snapshot(
         trading_date,

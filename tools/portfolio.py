@@ -77,6 +77,29 @@ def create_from_strategy(*, strategy_id: str, signal_date: str) -> dict:
     return response
 
 
+def close_composition(*, composition_id: str, reason: str = "") -> dict:
+    """Close (freeze) a composition: keep it on the ledger, stop NAV/valuation updates."""
+    if not composition_id:
+        raise ParamError("composition_id is required")
+    try:
+        state = _book().close(composition_id, reason=reason)
+    except PortfolioError as error:
+        raise DataError(str(error)) from error
+    response = _response(state)
+    response["closed_at"] = state.get("closed_at")
+    return response
+
+
+def remove_composition(*, composition_id: str) -> dict:
+    """Archive (to portfolio/backups/) then delete a composition from the ledger."""
+    if not composition_id:
+        raise ParamError("composition_id is required")
+    try:
+        return _book().remove(composition_id)
+    except PortfolioError as error:
+        raise DataError(str(error)) from error
+
+
 def _book() -> PortfolioBook:
     """Create a book bound to the same data root used by the tools CLI."""
     return PortfolioBook(data_root=_util.DATA_ROOT, market=SnapshotMarket(_util.DATA_ROOT))

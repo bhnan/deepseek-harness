@@ -11,8 +11,10 @@ import json
 import math
 import os
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 
 DEFAULT_INITIAL_CAPITAL = 1_000_000
@@ -203,6 +205,42 @@ class PortfolioBook:
             return json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as error:
             raise PortfolioError(f"composition {composition_id} contains invalid JSON") from error
+
+    def close(self, composition_id: str, reason: str = "") -> dict:
+        """Close a composition: freeze it against settle/mark-to-market, keep history."""
+        state = self.read(composition_id)
+        if state.get("status") == "closed":
+            return state
+        if state.get("pending_order"):
+            raise PortfolioError(
+                f"composition {composition_id} has a pending order; settle it before closing"
+            )
+        result = copy.deepcopy(state)
+        result["status"] = "closed"
+        result["closed_at"] = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%dT%H:%M:%S+08:00")
+        if reason:
+            result["close_reason"] = reason
+        self._write(composition_id, result)
+        return result
+
+    def remove(self, composition_id: str) -> dict:
+        """Delete a composition, archiving its final state under portfolio/backups/."""
+        state = self.read(composition_id)
+        if state.get("pending_order"):
+            raise PortfolioError(
+                f"composition {composition_id} has a pending order; settle or close it before removal"
+            )
+        backup_dir = self._data_root / "portfolio" / "backups"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S")
+        backup = backup_dir / f"{stamp}-removed-{composition_id}.json"
+        backup.write_text(self._serialized(state), encoding="utf-8")
+        self._path(composition_id).unlink()
+        return {
+            "composition_id": composition_id,
+            "status": "removed",
+            "archived_to": str(backup.relative_to(self._data_root)),
+        }
 
     def _settled_state(self, state: dict, trading_date: str) -> dict:
         """Return a fully priced state for an order due on ``trading_date``."""
