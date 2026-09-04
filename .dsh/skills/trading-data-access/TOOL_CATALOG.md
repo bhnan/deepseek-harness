@@ -27,7 +27,7 @@
 | “这只股票如何” | `trading_stock` | `trading_stock_profile`，或按问题补 `stock_news` / `financials` / `valuation` | 把单日快照当长期结论 |
 | “这些股票/组合表现如何” | `trading_universe` | `trading_series`（周期）、`trading_stock_news`（原因） | 将候选权重当成真实持仓 |
 | “策略今天给了什么信号” | `trading_signals` | 读 `derived.constituents`；需要模拟盘时用策略建组合工具 | 从提示词或手工列表重建策略候选 |
-| “验证一个因子/策略” | `trading_backtest_factor`（默认不落盘） | 判读指标，再 `trading_lab_sync` 记录结论 | 只凭一次回测宣称有效 |
+| “验证一个因子/策略” | `trading_backtest_factor`（B1 池默认，`--save` 落盘） | 判读指标 → `trading_lab_sync` 记录 → **报告用户等审批** → 全市场回测 → **再审批** → 注册策略 → **三审批** → 模拟组合 | 只凭一次 B1 回测宣称全市场有效；跳过用户审批直接注册策略或建组合 |
 | “把已有持仓放进看板” | `trading_create_composition` | 等待每日收盘估值，再查看组合页 | 手工编辑组合 JSON 或传价格/权重 |
 | “把策略信号变成模拟盘” | `trading_create_composition_from_strategy` | 下一个交易日开盘成交；当日收盘估值 | 传任意股票、价格或权重绕过归档信号 |
 
@@ -80,6 +80,43 @@
 4. 每个候选按目标等权分配 1,000,000 元；实际成交按 A 股 100 股整手向下取整，余数保留为现金。
 5. 每个交易日收盘，流水线以收盘价记录净值；看板与后续读取都以该组合账本为唯一来源。
 6. 同一份待成交订单再次请求会幂等返回；有不同的未成交订单时会明确失败，不能静默覆盖。
+
+## 因子验证到策略上线的完整流水线
+
+**任何因子从验证到上信号、再到模拟组合，都必须走以下四阶段。每阶段结束后向用户报告、等审批，不许跳过。**
+
+```
+B1 回测 ──→ 报告&审批 ──→ 全市场回测 ──→ 报告&审批 ──→ 注册策略 ──→ 报告&审批 ──→ 模拟组合
+```
+
+### 阶段一：B1 池验证
+- `trading_backtest_factor --save`（`--universe b1` 为默认）
+- `trading_lab_sync backtest <idea_id>` 记入实验室，`idea_status` 保持 `testing`
+- **报告用户，等审批**
+
+### 阶段二：全市场验证
+- `trading_backtest_factor --universe all --save --experiment-id <new_id>`
+- lab_sync 更新结论（verdict = `validated` / `rejected`）
+- **报告全市场结果差异，等审批**
+
+### 阶段三：注册策略→每日信号
+- 写入 `lab/strategies/<id>/versions/v001/strategy.json`，更新 `index.json`
+- pipeline 下一个交易日自动扫描 → 前端信号页可见
+- **报告已上线，等审批是否建组合**
+
+### 阶段四：创建模拟组合
+- `trading_create_composition_from_strategy --strategy-id <id> --signal-date <date>`
+- 下个交易日开盘成交，收盘后首次估值
+
+### idea_status 规则
+
+| 阶段结束时 | status | verdict |
+|:---|---:|:---:|
+| B1 通过、等审批 | `testing` | `inconclusive` |
+| B1 未通过（明确方向为负） | `rejected` | `rejected` |
+| 全市场通过 | `validated` | `validated` |
+| 已注册策略 | `validated`（不变） | `validated`（不变） |
+| 用户审批拒绝 | 维持现状 | 维持现状 |
 
 ## 工具调用后的回答规则
 

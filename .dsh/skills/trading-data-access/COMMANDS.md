@@ -30,8 +30,12 @@ tools signals --date D                 # 策略信号扫描结果
 
     tools portfolio-create --request <手工组合请求 JSON>
     tools portfolio-create-from-strategy --strategy-id <已归档策略 ID> --signal-date <信号交易日>
+    tools portfolio-close --composition-id <组合 ID> --reason <原因>   # 冻结：停估值/调仓，账本保留
+    tools portfolio-remove --composition-id <组合 ID>                  # 删除：先归档至 data/portfolio/backups/ 再移除
 
 手工请求必须包含 id、name、cost_date 和 positions[{symbol,quantity,name?}]。成本价只能由 cost_date 的收盘价计算；不接受价格或权重字段。
+
+close/remove 是组合生命周期管理：close 后 mark_to_market 跳过（status=closed），remove 把最终状态归档到 backups 后从账本移除；两者都拒绝有未成交订单（pending）的组合。这两个命令目前仅 CLI 可用（未注册为 DSH 工具）。
 
 策略模拟组合只能读取 data/signals/<signal_date>/signals.json 中该 strategy_id 的 derived.constituents。信号日收盘决定，下一个交易日开盘成交，初始资金 1,000,000 元、目标等权、100 股整手向下取整，余数留作现金。
 
