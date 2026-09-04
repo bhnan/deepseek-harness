@@ -6,7 +6,8 @@ import { AttachmentRail } from '../AttachmentRail.tsx'
 import type { AttachmentRailItem } from '../AttachmentRail.tsx'
 import { DropOverlay } from '../DropOverlay.tsx'
 import { ImageLightbox } from '../ImageLightbox.tsx'
-import { attachmentRailLabels, dropOverlayLabels, lightboxLabels } from './labels.ts'
+import { FilePicker } from './FilePicker.tsx'
+import { attachmentRailLabels, dropOverlayLabels, filePickerLabels, lightboxLabels } from './labels.ts'
 import css from './ComposerAttachments.module.css'
 
 /** Rail item retaining its browser-owned attachment for callbacks. */
@@ -16,12 +17,45 @@ interface ComposerRailItem extends AttachmentRailItem {
 
 /** Draft-image rail, document drop target, and original-image preview slot entry. */
 export function ComposerAttachments({
-  attachments, canAcceptDrop, onAddImages, onRemoveImage, dropLimits, t,
+  attachments, canAcceptDrop, onAddImages, onUploadFiles, onRemoveImage, dropLimits, t,
 }: ComposerAttachmentsProps) {
   const [preview, setPreview] = useState<ComposerAttachment | null>(null)
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
+  const uploadTail = useRef<Promise<void> | null>(null)
   const closePreview = useCallback(() => { setPreview(null) }, [])
+
+  const enqueueUpload = useCallback((files: readonly File[]): void | Promise<void> => {
+    if (onUploadFiles === undefined) {
+      onAddImages(files)
+      return
+    }
+    const previous = uploadTail.current
+    const upload = previous === null
+      ? onUploadFiles(files)
+      : previous.then(() => onUploadFiles(files))
+    // Keep the queue moving after a failed upload while returning the original
+    // promise so FilePicker and document drops can consume its rejection.
+    uploadTail.current = upload.catch(() => {})
+    return upload
+  }, [onAddImages, onUploadFiles])
+
+  const intakeFiles = useCallback((files: readonly File[]): void | Promise<void> => {
+    const images = files.filter(file => file.type.startsWith('image/'))
+    const workspaceFiles = files.filter(file => !file.type.startsWith('image/'))
+    if (images.length > 0) onAddImages(images)
+    if (workspaceFiles.length === 0) return
+    return enqueueUpload(workspaceFiles)
+  }, [enqueueUpload, onAddImages])
+
+  const consumeIntake = useCallback((files: readonly File[]): void => {
+    const result = intakeFiles(files)
+    if (result !== undefined) void result.catch(() => {
+      // The owner surfaces the error through its own toast; the slot must
+      // still consume the rejected promise so a transport failure is not
+      // reported as an unhandled browser exception.
+    })
+  }, [intakeFiles])
 
   useEffect(() => {
     if (preview !== null && !attachments.some(attachment => attachment.id === preview.id)) setPreview(null)
@@ -62,7 +96,9 @@ export function ComposerAttachments({
       if (dataTransfer === null) return
       event.preventDefault()
       reset()
-      if (canAcceptDrop) onAddImages([...dataTransfer.files])
+      if (!canAcceptDrop) return
+      const files = [...dataTransfer.files]
+      consumeIntake(files)
     }
     document.addEventListener('dragenter', onDragEnter)
     document.addEventListener('dragover', onDragOver)
@@ -76,7 +112,7 @@ export function ComposerAttachments({
       document.removeEventListener('drop', onDrop)
       window.removeEventListener('dragend', reset)
     }
-  }, [canAcceptDrop, onAddImages])
+  }, [canAcceptDrop, consumeIntake])
 
   const railItems = useMemo<ComposerRailItem[]>(() => attachments.map(attachment => ({
     id: attachment.id,
@@ -91,19 +127,28 @@ export function ComposerAttachments({
       {dragActive && (
         <DropOverlay
           disabled={!canAcceptDrop}
-          labels={dropOverlayLabels(t, canAcceptDrop, dropLimits)}
+          labels={dropOverlayLabels(t, canAcceptDrop, dropLimits, onUploadFiles !== undefined)}
         />
       )}
-      {railItems.length > 0 && (
-        <div className={css.rail}>
-          <AttachmentRail
-            items={railItems}
-            labels={attachmentRailLabels(t)}
-            onOpen={(item) => { setPreview(item.attachment) }}
-            onRemove={(item) => { onRemoveImage(item.attachment.id) }}
+      <div className={css.rail}>
+        <div className={css.picker}>
+          <FilePicker
+            disabled={!canAcceptDrop}
+            labels={filePickerLabels(t)}
+            onFiles={intakeFiles}
           />
         </div>
-      )}
+        {railItems.length > 0 && (
+          <div className={css.images}>
+            <AttachmentRail
+              items={railItems}
+              labels={attachmentRailLabels(t)}
+              onOpen={(item) => { setPreview(item.attachment) }}
+              onRemove={(item) => { onRemoveImage(item.attachment.id) }}
+            />
+          </div>
+        )}
+      </div>
       {preview !== null && (
         <ImageLightbox
           src={preview.previewUrl}
