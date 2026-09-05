@@ -350,6 +350,9 @@ def cmd_backtest(idea_id: str, data: dict) -> dict:
     }
     if data.get("in_sample_end"):
         run_data["in_sample_end"] = data["in_sample_end"]
+    if data.get("diagnostics"):
+        # iter2：诊断证据透传（rank_ic/factor_corr/...），结论弹窗的"因子诊断"卡读这里
+        run_data["diagnostics"] = data["diagnostics"]
     run_result = cmd_run(experiment_id, run_data)
     results["run"] = run_result
     run_id = run_result["run_id"]

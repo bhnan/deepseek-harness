@@ -53,6 +53,7 @@ trading_lab_sync backtest idea_025 --data '{
 | `verdict`, `confidence`, `summary` | ✅ | 结论（verdict 可选值: `validated` / `partially_validated` / `rejected` / `inconclusive`） |
 | `idea_status`, `idea_note` | | Idea 更新（如 `"validated"` / `"testing"`） |
 | `total_return`, `benchmark_total`, `monthly_excess_t` | | 额外指标（记录到 run）|
+| `diagnostics` | 强烈建议 | ⚠️ **回测的 `diagnostics` 原样透传**（rank_ic/factor_corr/...）。缺了它结论就没有 IC 证据、看板"因子诊断"卡空白——回测时忘带 `--diagnostics` 的话这里也无从补救，只能重跑 |
 | `supporting_evidence` | | JSON 字符串数组：支撑证据列表 |
 | `limitations` | | JSON 字符串数组：局限性 |
 | `applicable_conditions` | | JSON 字符串数组：适用条件 |
