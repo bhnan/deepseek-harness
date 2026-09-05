@@ -24,10 +24,15 @@ v1 之后，在 idea_030（亏损股困境反转）验证实战中暴露五类�
 
 ## 3. 核心需求
 
-### 需求一：filter 装载耦合修复（P0，正确性）
+### 需求一：filter 装载耦合修复 + 细粒度按需取数（P0，正确性）
 
-- 装载决策改为 **factor ∪ filter 的 metric 并集**：filter 引用的 metric 与 factor 同权参与"是否需要加载某面板"的判断。
-- **数据缺失不得静默**：若 filter 引用的 metric 数据在决策日不可得（面板未加载/无行），按明确策略处理（见 §8 边界，缺省：显式警告 + 该股票不通过，与"值缺失"同语义；不得因"面板没加载"与"值真缺失"混为一谈——用加载状态区分）。
+- **数据需求声明机制**（用户明确："策略需要什么数据，创建时就明确指出来"）：
+  - **idea 阶段（粗略）**：新建 idea 时用 `data_hint` 粗粒度声明数据域（如 `["行情","估值","规模","财务"]` 或 metric 名列表），供人工/Agent 初判数据基础，不强制精确；
+  - **signal 阶段（精确）**：形式化 signal 时 `required_fields` 必须精确列出计算实际引用的数据字段（close/volume/pe_ttm/fscore/market_cap/roa/...；`schemas/lifecycle/signal.json` 已存在该字段，本次**启用为强制**并纳入校验）；
+  - **strategy 阶段（继承+校验）**：策略继承其 signal 的 `required_fields`；factor_signal 中 factor/filter 实际引用的 metric **必须 ⊆ required_fields**，不一致时 `lineage --check` 报 issue；
+  - **回测/扫描执行（按声明取数）**：Agent 把策略声明的字段落到调用参数（工具入参 `required_fields` 缺省取策略声明），装载器按 **factor ∪ filter ∪ required_fields** 的并集决定装载哪些面板、哪些列——"策略要什么数据，就取什么数据"，不留取错数据的坑。
+- **metric → 面板 → 列 映射表**（spec 落地）：如 `market_cap → factor_panel_all.parquet [symbol,notice_date,market_cap_yi]`、`roa → fscore_panel_all.parquet [symbol,notice_date,roa]`；装载器据此精确裁剪（实测 factor_panel_all 485 万行，列裁剪收益大）。
+- **数据缺失不得静默**：面板按需装载后仍无值 = 该股票值缺失（计入 na）；若 filter 引用的 metric 因故完全不可装载（声明遗漏/面板文件缺失），返回显式错误（fail-fast），不让"没取到数据"伪装成"取到了数据但没人通过"。空集结果（真正无股票通过）附带醒目 warning，不硬报错、不打断每日扫描。
 - 修复后第 5 组实验（factor=pe_ttm, filter=market_cap<50）必须能正确产出结果（非空集）。
 
 ### 需求二：多条件 filter（AND/OR/NOT 组合）
@@ -48,15 +53,15 @@ v1 之后，在 idea_030（亏损股困境反转）验证实战中暴露五类�
 落盘 run JSON 新增（schema 扩展，向后兼容）：
 - **逐期持仓**：每个调仓日的持仓列表（symbol/权重/进入日）
 - **月度收益序列**：组合与基准的月度收益数组（供相关性/IC 复用）
-- **分位组收益**：按因子值分 10 组（Q1~Q10）的等权收益与超额、**单调性检查**（Q10-Q1 价差方向与 t 值）
+- **分位组收益**：按因子值分 10 组（Q1~Q10）的等权收益与超额、**单调性检查**（Q10-Q1 价差方向与 t 值）；组数可参数化（默认 10）
 - **换手率与成本估算**：每次调仓的单边换手率、年化换手、按引擎费用模型的成本损耗估计
 
 工具返回（trading_backtest_factor 与 CLI）保持现状摘要 + 一行提示"详细结果见 <run_path>"。
 
 ### 需求五：因子诊断内置
 
-- **rank-IC**：每期因子值与下期收益的 Spearman 相关，输出均值/标准差/IR(t)/正期占比/衰减（按 horizon 1/5/20 可选）。
-- **横截面相关性**：与既有因子（至少：return(20)/volatility(20)/market_cap/pe_ttm）的相关矩阵（spearman，均值或期末值），供判断"是否新因子"。
+- **rank-IC**：每期因子值与下期收益的 Spearman 相关，输出均值/标准差/IR(t)/正期占比/衰减；**默认计算 horizon 1/5/20 三个窗口**，窗口可参数化
+- **横截面相关性**：与既有因子（至少：return(20)/volatility(20)/market_cap/pe_ttm）的相关矩阵（spearman，均值或期末值），供判断"是否新因子"
 - **行业中性化**：两种形态、参数切换：
   - `industry_rank`：行业内分位排序后再合成（等权行业内，或行业内 rank 平均）；
   - `industry_neutral`：因子值对行业哑变量回归取残差再排序。
@@ -70,6 +75,7 @@ v1 之后，在 idea_030（亏损股困境反转）验证实战中暴露五类�
   - 信号近期表现：最近 N 个信号日 `change_pct`、`performance_curve` 尾部；
   - 组合近期表现：`nav_history` 尾部、`status`；
   - 检索形态：`lineage --idea <id>`（纵向：该 idea 全链路）、`lineage --strategy <id>`（横向：该策略绑定+两侧表现对比）。
+- **看板展示（用户已确认进范围）**：在「实验室/信号/组合」页展示策略绑定关系——各页条目显示其 idea/signal/strategy/组合的关联标识与近期表现入口，数据源用 lineage 输出（CLI/工具侧先就绪，UI 改动走 DSH web 插件，工作量另行核实）。
 
 ## 4. 约束
 
@@ -88,18 +94,19 @@ v1 之后，在 idea_030（亏损股困境反转）验证实战中暴露五类�
 3. **性能**：market_cap 因子全池回测耗时 ≤ 现状（或更优）；内存峰值下降（列裁剪生效，用 /usr/bin/time -v 对比）。
 4. **输出**：run JSON 含逐期持仓/月度序列/分位组/换手成本四类新字段且 schema 校验通过、向后兼容（旧 run 仍可读）；工具返回仍是精简摘要。
 5. **诊断**：rank-IC 与已知单调性直觉一致（如 20 日反转 IC 符号）；相关矩阵可输出；行业中性化两种形态都能跑通且不被异常数据打断。
-6. **关联检索**：`lineage --idea idea_014` / `--strategy factor-small-cap-pure` 输出含信号近期表现与组合 NAV 尾部；`--check` 在修复前后状态保持 ok。
-7. **全量回归**：`run_all_tests.sh`（unittest discover）全绿，含新增单测。
+6. **声明机制**：新建 idea 可写 data_hint（粗略）；signal 形式化时 required_fields 强制精确声明；factor/filter 实际引用 ⊆ required_fields 且 `lineage --check` 无相关 issue；装载器按声明裁剪（实测 factor_panel_all 485 万行，裁剪前后耗时/内存对比记录在案，作为回归基准）。
+7. **关联检索**：`lineage --idea idea_014` / `--strategy factor-small-cap-pure` 输出含信号近期表现与组合 NAV 尾部；`--check` 在修复前后状态保持 ok。
+8. **全量回归**：`run_all_tests.sh`（unittest discover）全绿，含新增单测。
 
 ## 6. 非目标（out of scope）
 
-- **看板 UI**：信号/组合/实验室页的展示改造（数据源准备好了，UI 另立需求）。
 - **T2 板块轮动 / T3 指数择时模板**（沿用 v1）。
 - **真实交易执行、券商接口**。
 - **每日增量数据采集**（沿用 v1：按需补齐）。
 - **不改引擎护栏核心逻辑**。
 - **不改既有 run JSON 的旧字段语义**（只增不改）。
 - **调优/超参搜索自动化**（分位组/IC 只做诊断输出，不做自动选参）。
+- **看板 UI 仅限"关联与近期表现入口"**：不动看板既有图表/版面重构（信号/组合/实验室现有展示保持原样，本轮只增加关联标识与跳转入口）。
 
 ## 7. 变更面
 
@@ -114,6 +121,7 @@ v1 之后，在 idea_030（亏损股困境反转）验证实战中暴露五类�
 | `tools/lineage.py` | 输出扩展：信号近期表现 + 组合 NAV + 横向检索 + check 新项 | 修改 |
 | `tools/lab_sync.py` | （如需要）strategy 绑定字段自动填充 | 小改 |
 | `~/.dsh/plugins/trading-tools/` | trading_backtest_factor 描述/参数说明同步 | 描述级 |
+| `~/.dsh/plugins/trading-dashboard/`（web 插件） | 实验室/信号/组合页增加关联标识与近期表现入口 | UI 加法 |
 | `.dsh/skills/trading-data-access/` | BACKTESTING.md / COMMANDS.md 同步新参数与新输出 | 文档 |
 | 测试 | 新增：组合 filter 单测、列裁剪等价性、两侧一致性、lineage 表现输出 | 新增 |
 
@@ -143,6 +151,6 @@ v1 之后，在 idea_030（亏损股困境反转）验证实战中暴露五类�
 | 输出丰富化全部落 run JSON，工具返回保持精简摘要 | ✅ 已确认 |
 | 行业中性化两种形态都做（行业内 rank + 回归剥离），参数切换 | ✅ 已确认 |
 | 验收 = 单测 + 真实实验回归对比（idea_030 五组作基准） | ✅ 已确认 |
-| 空集/缺面板处理：显式 warning + 返回空结果（不硬报错） | ⏳ 待确认（推荐；理由：不打断每日扫描） |
-| 需求六形态：lineage 扩展 + strategy.factor_signal 单一实现（不动 UI） | ⏳ 待确认 |
-| 分位组默认 10 档（Q1~Q10）；rank-IC horizon 1/5/20 可选 | ⏳ 待确认 |
+| 空集/缺面板处理：**以细粒度按需取数修复为主**（factor∪filter 推导，策略要什么数据取什么数据）；面板完全不可装载 fail-fast；真空集附带 warning，不硬报错 | ✅ 已确认（用户 2026-09-04："支持细粒度的数据过滤……每个策略需要的数据不一样，那我们就给它取不一样的数"） |
+| 分位组默认 Q10、rank-IC 默认 horizon 1/5/20 三窗口，均支持参数化覆盖 | ✅ 已确认（用户 2026-09-04："默认Q10+IC*3，但是支持自己指定"） |
+| 需求六形态：lineage 扩展 + factor_signal 单一实现 **+ 看板 UI 展示关联与近期表现入口** | ✅ 已确认（用户 2026-09-04："再加上看板 UI 展示"） |
