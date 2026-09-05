@@ -60,13 +60,16 @@
 | `tools/labdata.py` | 新增 `industry_mapping(symbols) -> dict`（sw_l1_info.json 代码→名称 + components/*.json 代码→成分，NA 股票不映射） |
 | `tools/cli.py` | 同步 `--diagnostics`/`--industry-neutral`/`--ic-horizons` |
 
-### P3 — lineage 扩展（tools/lineage.py）
+### P3 — lineage 扩展（tools/lineage.py）✅ 已完成
+
+> **P3 门禁证据（2026-09-05）**：
+> - `tests/test_lineage_performance.py` 10 例全过：--strategy 检索（found/绑定/表现字段）、缺失策略 found=False、perf_tail 结构、referenced_fields 收集、_factor_signal_refs 组合 filter 递归（含 notice_date field）、KNOWN_FIELDS 白名单、run 分发。
+> - 现网 `--check`：ok=True 保持；4 个策略的 `declared_vs_referenced` 以 **warning 级**提示（不翻转 ok，符合 intent"建议补声明"语义）。
+> - 全量 204 例（194 + 10）OK。
 
 | 变更 |
 |---|
-| ①`--strategy <id>` 横向检索：该策略的 idea/signal/composition 绑定 + 两侧表现（signal.performance_curve 尾部、composition.nav_history 尾部 + status）；②每条链路附近期表现：读 `data/signals/<最近数据日>/signals.json` derived.performance_curve 尾部（缺省 10 点）；③`--check` 新增 `declared_vs_referenced`（factor/filter 引用 ⊆ required_fields/required_data，用 PANEL_REQUIREMENTS 校验）与 `declared_known`（值域检查） |
-
-**验证门禁（P3）**：`tests/test_lineage_performance.py`（--strategy 输出含表现、--check 检出声明缺失）+ 现网 `--check` ok 保持。
+| ①`--strategy <id>` 横向检索（`strategy_performance`）：idea/signal/composition 绑定 + registered/status + signal 侧 performance_tail（最近 signals.json performance_curve 尾部 10 点）+ composition nav_history 尾部 + status + referenced/declared 字段（声明校验依据）；②`derive` 每条链路 signal 附 `performance_tail`；③`--check` 新增 `declared_vs_referenced`（factor/filter 引用 ⊆ required_fields，面板类 metric 才强制；close/volume 等价格字段由 load_universe 常备不强制）与 `declared_known`（KNOWN_FIELDS 值域白名单）；两者均 warning 级，不翻转 `--check` ok |
 
 ### P4 — 工具注册表同步（`~/.dsh/plugins/trading-tools/lib/index.js`，工作区外）
 

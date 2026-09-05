@@ -68,7 +68,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--composition-id", required=True)
     sp = sub.add_parser("lineage", help="Idea→Signal→Strategy→Composition 链路派生与一致性校验")
     sp.add_argument("--idea", default=None, help="只看某个 idea 的链路")
-    sp.add_argument("--check", action="store_true", help="附带一致性校验")
+    sp.add_argument("--strategy", default=None, help="横向检索某个策略：绑定 + 两侧近期表现")
+    sp.add_argument("--check", action="store_true", help="附带一致性校验（含声明校验）")
 
     # 层 2 个股专题
     sp = sub.add_parser("stock-news", help="个股相关新闻/公告（区间）")
@@ -205,7 +206,7 @@ def dispatch(args) -> dict:
     if args.cmd == "lineage":
         from tools.lineage import run as lineage_run
 
-        return lineage_run(idea_id=args.idea, check=args.check)
+        return lineage_run(idea_id=args.idea, check=args.check, strategy_id=args.strategy)
     if args.cmd == "stock-news":
         from tools.stock_extra import stock_news
 
