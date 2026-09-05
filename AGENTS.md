@@ -117,8 +117,4 @@
 | trading-tools（`lib/index.js`） | profile 是 **link: 符号链接**：`systemctl restart dsh-web` 即生效 |
 | 不确定加载的是哪份 | 看 `node_modules/@bhn/<name>` 是 symlink 还是真实目录（`ls -la /root/.dsh/profiles/web/node_modules/@bhn/`） |
 
-### 历史教训（2026-09-05 实战）
-
-- 两个插件曾各有一份 repo 内拷贝，与 `/root/.dsh/plugins/` 单源**分叉**（trading-tools 旧副本缺 iter2 全部改动）——已收敛：`plugins/` 下两个名字现在都是指向单源仓库的符号链接，**不要再在 repo 内维护插件实体副本**。
-- 同日清理旧副本实体：早期原型包 `/root/.dsh/plugins/dsh-trading-dashboard/`（SPA `/dashboard/*` 路由时代产物，运行时从未引用）、`/root/.dsh/backups/trading-dashboard-*` 8 个 8/31–9/1 旧快照、已并入 master 的 worktree `feat/composition-book`——均删除；唯一事实来源 = 单源仓库 Git 历史 + 本仓库 Git 历史。
-- 插件单源仓库自己的说明见 `/root/.dsh/plugins/AGENTS.md`（三部分逻辑：源码→Node 模块→注册配置）。
+插件单源仓库自己的说明见 `/root/.dsh/plugins/AGENTS.md`（三部分逻辑：源码→Node 模块→注册配置）。
