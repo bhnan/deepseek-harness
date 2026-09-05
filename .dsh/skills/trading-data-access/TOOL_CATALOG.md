@@ -50,7 +50,8 @@
 | `trading_series` (`series`) | 比较多日/周/月趋势、K 线、波动和持续性 | `view` JSON；时间范围可选 | `stats` 或 `bars`；再写研究结论 | `view` 仅定义分析集合；不写入组合 |
 | `trading_review_digest` (`review-digest`) | 汇总一个窗口内市场复盘演变 | 时间范围可选 | regime/trend/risk 演变；可用于周报/月报 | 依赖逐日复盘文件；不替代单日原始复盘 |
 | `trading_stock_profile` (`stock-profile`) | 需要一份个股综合资料包 | `code`；可选日期与 `blocks` | 价格、K 线、新闻、财报、估值、快照；再按证据回答 | 简单单日问题先用 `stock`，避免过度读取 |
-| `trading_backtest_factor` (`backtest-factor`) | 检验一个明确的因子假设 | `factor`；可选区间、调仓、股票池等 | 收益、超额、夏普、回撤、样本内外；再决定是否记录生命周期 | 默认只计算；`save=true` 会写入 `lab/runs`，需用户明确希望保存 |
+| `trading_backtest_factor` (`backtest-factor`) | 检验一个明确的因子假设 | `factor`；可选区间、调仓、股票池等；**假设验证必带 `diagnostics`**（rank-IC/因子相关/行业中性化；`ic_horizons`、`industry_neutral` 可选）；组合 filter `{operator:AND/OR/NOT,conditions:[...]}`；`quantiles` 分位组（耗时≈N×单次，慎用） | 收益、超额、夏普、回撤、样本内外；diagnostics.rank_ic / factor_corr；再决定是否记录生命周期 | 默认只计算；`save=true` 会写入 `lab/runs`（含丰富输出字段），需用户明确希望保存 |
+| `trading_lineage` (`lineage`) | 查假设→信号→策略→组合的关联与近期表现，或做一致性校验 | `idea`（单链路）/ `strategy`（横向检索）/ `check`（校验，布尔） | 链路绑定、signal 表现尾巴、composition NAV 尾部、声明缺失 warning | 只读；声明缺失为提示级，不翻转 ok |
 
 ## 受控写入工具
 

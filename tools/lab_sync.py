@@ -282,6 +282,15 @@ def cmd_backtest(idea_id: str, data: dict) -> dict:
     """全链路一键同步：Idea → Signal → Experiment → Run → Evaluation → Conclusion。"""
     results = {}
 
+    # ⚠️ 兜底提醒（与 skill BACKTESTING.md 同款）：验证类回测应带 diagnostics，
+    # 漏传则结论链路里没有 rank-IC，事后无法补算只能重跑
+    has_ic = any(k in data for k in ("rank_ic", "diagnostics", "ic"))
+    results["reminder"] = (
+        None if has_ic
+        else "本次同步数据缺 rank_ic/diagnostics——回测时漏传 --diagnostics 了吧？"
+             "假设验证建议带诊断重跑（trading_backtest_factor --diagnostics），否则结论无 IC 证据"
+    )
+
     # 1) Update Idea
     idea_data = {}
     if data.get("idea_status"):
@@ -372,7 +381,7 @@ def cmd_backtest(idea_id: str, data: dict) -> dict:
     concl_result = cmd_conclusion(idea_id, experiment_id, concl_data)
     results["conclusion"] = concl_result
 
-    return {
+    out = {
         "action": "backtest_sync",
         "idea_id": idea_id,
         "signal_id": signal_id,
@@ -381,6 +390,9 @@ def cmd_backtest(idea_id: str, data: dict) -> dict:
         "conclusion_id": concl_result["conclusion_id"],
         "results": results,
     }
+    if results.get("reminder"):
+        out["reminder"] = results["reminder"]   # 顶层醒目：缺诊断证据
+    return out
 
 
 # ── 主入口 ──────────────────────────────────────────────────────────────────

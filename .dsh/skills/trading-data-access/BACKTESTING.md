@@ -2,6 +2,11 @@
 
 T1 模板：对 B1 池（或自定义池）做横截面因子排序，持 top N 股票，回测引擎含 t+1 成交 + 涨跌停/停牌/护栏。
 
+> ⚠️ **假设验证必带 `--diagnostics`（最容易忘的一步）**
+> 给用户做假设验证 / 因子有效性判断时，回测命令**必须加 `--diagnostics`**（建议再带 `--ic-horizons '[5,20]'`、`--industry-neutral industry_rank`）。
+> 不加就没有 rank-IC / 因子相关 / 行业中性化——**run JSON 里不会补算**，忘了一次就要整段重跑（全池回测很耗时）。
+> 判断标准：这次回测的结论要不要写进 lab（lab-sync）？要 → 必带。
+
 ## 基本用法
 
 ```bash
@@ -12,6 +17,11 @@ tools backtest-factor --factor '{"metric":"return","args":{"window":20}}' \
 # 反转：同 metric + --order asc（买弱者）
 tools backtest-factor --factor '{"metric":"return","args":{"window":5}}' \
     --rebalance weekly --top-n 10 --order asc
+
+# ⭐ 假设验证标准姿势（带诊断，结论可写进 lab）
+tools backtest-factor --factor '{"metric":"return","args":{"window":5}}' \
+    --order asc --top-n 10 --diagnostics --ic-horizons '[5,20]' \
+    --industry-neutral industry_rank --save --experiment-id idea_xxx
 ```
 
 ## 全部参数
@@ -23,8 +33,13 @@ tools backtest-factor --factor '{"metric":"return","args":{"window":5}}' \
 | `--top-n` | `5` | 持股数 |
 | `--rebalance` | `monthly` | `daily` / `weekly` / `monthly` |
 | `--universe` | `b1` | `b1` 或逗号分隔代码列表 |
-| `--filter '<json>'` | null | 前置筛选 DSL：`{"metric":"fscore","op":">=","value":6,"args":{}}` |
+| `--filter '<json>'` | null | 前置筛选 DSL；iter2 起支持单叶或组合：`{operator:AND/OR/NOT, conditions:[叶子\|组合]}` |
 | `--pos-filter` | false | 仅持因子值 > 0 的股票 |
+| `--required-fields '<json>'` | 自动推导 | 显式数据需求声明（缺省按 factor∪filter 推导，一般不用传） |
+| `--quantiles '<n>'` | 不跑 | 因子分位组回测组数 N≥2（耗时 ≈ N×单次回测，慎用） |
+| `--diagnostics` | false | **假设验证必带**：rank-IC / 因子相关 / 行业中性化 |
+| `--industry-neutral` | `none` | `industry_rank`（组内百分位）/ `industry_neutral`（组内去均值） |
+| `--ic-horizons '<json>'` | `[1,5,20]` | rank-IC 前瞻期 |
 | `--benchmark` | `sh000905` | 基准指数 |
 | `--start` / `--end` | 数据首尾 | 回测区间 |
 | `--in-sample-end` | null | 样本内/外分段点 |
@@ -72,9 +87,31 @@ tools backtest-factor \
     "monthly_excess_t": { "t": ..., "n": ..., "mean_monthly_excess": ... }  // 月度超额 t 检验
   },
   "guardrails": { "as_of": true, "t_plus_1_execution": true, "leak_check": true },
-  "latest_holdings": ["sh600519", ...]
+  "latest_holdings": ["sh600519", ...],
+  "warnings": ["filter 空集: N 个调仓日无股票通过（...）"],   // 非空 = 结果要警惕
+  "holdings_history": [{ "date": "...", "symbols": [{"symbol":"...","weight":0.1}], "turnover": 0.3, "cost_est": 0.0003 }],
+  "monthly_returns": { "dates": ["2024-01", ...], "portfolio": [...], "benchmark": [...] },
+  "timings": { "load_s": ..., "factor_s": ..., "backtest_s": ... },
+  "diagnostics": {
+    "rank_ic": { "h5": { "mean": -0.03, "std": 0.18, "ir": -0.19, "pos_ratio": 0.43,
+                          "mean_p": 0.16, "sig_ratio": 0.61, "n_periods": 23 },
+                 "h20": { ... } },
+    "factor_corr": { "names": ["return(5)","return(20)","volatility(20)","market_cap","pe_ttm"],
+                     "matrix": [[1.0, 0.45, ...], ...] },
+    "industry_rank": { "na_count": 0 }
+  }
 }
 ```
+
+### diagnostics 判读（假设验证时向用户报告）
+
+| 指标 | 含义 | 经验参考 |
+|:---|:---|:---|
+| `rank_ic.hN.mean` | 因子值与未来 N 日收益的秩相关均值 | \|mean\| ≥ 0.03 有择股信息；方向与 `--order` 一致才有效 |
+| `rank_ic.hN.ir` | IC 均值/标准差（ICIR） | \|IR\| ≥ 0.5 较稳健；< 0.2 噪声大 |
+| `rank_ic.hN.sig_ratio` | p<0.05 的期数占比 | ≥ 0.6 显著性较好（scipy Spearman） |
+| `factor_corr` | 与 return20/volatility/market_cap/pe_ttm 的相关 | 与小盘/反转相关 > 0.6 → 可能是小盘溢价/反转的影子（非独立 alpha） |
+| `industry_rank.na_count` | 无行业归属的股票数 | 仅提示覆盖度 |
 
 ## 判读规则
 
@@ -105,7 +142,7 @@ B1池回测 → 报告+审批 → 全市场回测 → 报告+审批 → 策略�
 
 ### 阶段一：B1 池验证（默认入口）
 
-1. 用 `--universe b1`（默认值）执行 `trading_backtest_factor`，加上 `--save` 落盘。
+1. 用 `--universe b1`（默认值）执行 `trading_backtest_factor`，**必带 `--diagnostics`**（⚠️ 最容易忘——没有它结论里就没有 rank-IC），加上 `--save` 落盘。
 2. 用 `trading_lab_sync backtest <idea_id> --data '...'` 记录到生命周期，idea_status 保持 `testing` 或 `draft`（**不要直接设为 validated**）。
 3. 向用户报告 B1 结果（年化/超额/t值/夏普/回撤），说明局限性（B1仅499只 ≠ 全市场）。
 4. **等待用户审批**。用户拒绝 → 归档 idea（结论 `rejected`）；用户批准 → 进入阶段二。

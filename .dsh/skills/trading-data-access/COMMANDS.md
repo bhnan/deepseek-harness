@@ -100,6 +100,16 @@ tools backtest-factor --factor '{"metric":"return","args":{"window":5}}' \
     --filter '{"metric":"fscore","op":">=","value":6,"args":{}}' \
     --top-n 10 --order asc
 
+# 组合 filter（iter2：AND/OR/NOT 任意嵌套）
+tools backtest-factor --factor '{"metric":"market_cap","args":{}}' \
+    --filter '{"operator":"AND","conditions":[{"metric":"pe_ttm","op":"<","value":0,"args":{}},{"metric":"market_cap","op":"<","value":50,"args":{}}]}' \
+    --top-n 10 --order asc
+
+# ⭐ 假设验证标准姿势（必带 --diagnostics，否则结论无 rank-IC 证据）
+tools backtest-factor --factor '{"metric":"return","args":{"window":5}}' \
+    --order asc --top-n 10 --diagnostics --ic-horizons '[5,20]' \
+    --industry-neutral industry_rank --save --experiment-id idea_xxx
+
 # PE_TTM 估值因子
 tools backtest-factor --factor '{"metric":"pe_ttm","args":{}}' \
     --top-n 10 --order asc
@@ -108,11 +118,12 @@ tools backtest-factor --factor '{"metric":"pe_ttm","args":{}}' \
 tools backtest-factor --factor '...' --save --experiment-id idea_005
 ```
 
-**可用 metric**：`return`, `volatility`, `high_gap`, `pos_ratio`, `volume_ratio`, `beta`, `resid_momentum`, `ma_ratio`, `pe_ttm`, `fscore` 等。
+**可用 metric**：`return`, `volatility`, `high_gap`, `pos_ratio`, `volume_ratio`, `beta`, `resid_momentum`, `ma_ratio`, `pe_ttm`, `fscore`, `market_cap`, `roa`, `asset_growth` 等。
 
 **回测护栏**：as_of（未来不可见）+ t+1_execution（信号日次晨开盘成交）+ leak_check（财报PIT）。
 
 **判读**：超额显著为正 → 支持假设；超额为负或不显著 → 拒绝/存疑；护栏任一 false → 作废。
+**诊断判读**（带 `--diagnostics` 时）：`|IC mean|≥0.03` 且 `|ICIR|≥0.5` 有择股信息；与 market_cap/反转相关 >0.6 → 疑似小盘溢价/反转的影子因子（详见 BACKTESTING.md）。
 
 ## 实验同步（lab-sync）
 
