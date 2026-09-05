@@ -71,9 +71,12 @@ def _save(payload: dict, result, experiment_id: str) -> dict:
                 "universe": payload["universe"], "pos_filter": payload["pos_filter"],
                 "filter": payload["filter"], "period": payload["period"],
                 "benchmark": payload["benchmark"]}
-    for k in ("required_fields", "quantiles", "in_sample_end"):
+    for k in ("required_fields", "quantiles", "in_sample_end",
+              "industry_mode", "ic_horizons"):
         if payload.get(k) is not None:
             resolved[k] = payload[k]
+    # diagnostics 是布尔开关参数（resolved 记录布尔；dict 输出在 run 根）
+    resolved["diagnostics"] = bool(payload.get("_diagnostics_flag", False))
     m = payload["metrics"]
     strat = m.get("strategy", {})
     if any(strat.get(k) is None for k in ("annual_return", "sharpe", "max_drawdown")):
@@ -97,9 +100,12 @@ def _save(payload: dict, result, experiment_id: str) -> dict:
     }
     # iter2 输出丰富化：扩展字段（全可选）写入 run JSON 根（schema 已放行）
     for k in ("holdings_history", "monthly_returns", "quantile_groups", "turnover",
-              "diagnostics", "timings", "warnings"):
+              "timings", "warnings"):
         if payload.get(k) is not None:
             run[k] = payload[k]
+    # diagnostics 键冲突（布尔参数 vs object 输出）：仅当输出为 dict 时写入根
+    if isinstance(payload.get("diagnostics"), dict):
+        run["diagnostics"] = payload["diagnostics"]
     evaluation = {
         "id": eval_id,
         "run_id": run_id,
@@ -166,11 +172,16 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
                   factor: dict, rebalance: str, top_n: int, order: str,
                   pos_filter: bool, filter_expr: dict | None,
                   benchmark: str, in_sample_end: str | None,
-                  quantiles: int | None = None):
+                  quantiles: int | None = None,
+                  diagnostics: bool = False,
+                  industry_mode: str = "none",
+                  ic_horizons=None,
+                  industry_map: dict | None = None):
     """模板核心（数据已装载，可测试注入）。返回 (payload, engine_result)。
 
     iter2 扩展（全可选，向后兼容）：
-      holdings_history / turnover / monthly_returns / timings / warnings / quantile_groups
+      holdings_history / turnover / monthly_returns / timings / warnings /
+      quantile_groups / diagnostics（rank-IC + 因子相关 + 行业中性化）
     """
     import time as _t
 
@@ -240,6 +251,8 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
         "benchmark": benchmark,
         "in_sample_end": in_sample_end,
         "quantiles": quantiles,
+        "industry_mode": industry_mode,
+        "ic_horizons": list(ic_horizons) if ic_horizons else None,
         "metrics": summary,
         "guardrails": result.guardrails,
         "latest_holdings": state["target"],
@@ -252,6 +265,15 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
     }
     if quantile_groups is not None:
         payload["quantile_groups"] = quantile_groups
+    payload["_diagnostics_flag"] = diagnostics
+    if diagnostics:
+        from tools.diagnostics import run_diagnostics
+        tdiag = _t.perf_counter()
+        payload["diagnostics"] = run_diagnostics(
+            data, covered, days, reb_days, factor,
+            industry_map=industry_map or {}, industry_mode=industry_mode,
+            ic_horizons=list(ic_horizons) if ic_horizons else [1, 5, 20])
+        warnings.append(f"diagnostics 耗时 {round(_t.perf_counter() - tdiag, 1)}s")
     req_metrics, _ = factor_signal.collect_data_requirements(
         factor.get("metric", ""), filter_expr)
     payload["required_fields"] = sorted(req_metrics) if req_metrics else None
@@ -322,11 +344,16 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
                  start: str | None = None, end: str | None = None,
                  in_sample_end: str | None = None, benchmark: str = "sh000905",
                  save: bool = False, experiment_id: str = "adhoc",
-                 required_fields=None, quantiles: int | None = None) -> dict:
+                 required_fields=None, quantiles: int | None = None,
+                 diagnostics: bool = False, industry_mode: str = "none",
+                 ic_horizons=None) -> dict:
     """T1 因子模板回测主入口（装载真实数据 → 模板核心 → 可选落盘）。
 
     quantiles: N≥2 时额外跑因子分位组回测（N 次引擎调用，耗时 ≈ N×单次回测；
     返回 payload.quantile_groups）。缺省 None 不跑。
+    diagnostics: True 时计算 rank-IC/因子相关/行业中性化（payload.diagnostics）。
+    industry_mode: none|industry_rank|industry_neutral（行业中性化形态）。
+    ic_horizons: rank-IC 前瞻期列表（缺省 [1,5,20]）。
     """
     # ---- 入参规范化 ----
     try:
@@ -335,6 +362,8 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
             filter_expr = json.loads(filter_expr)
         if required_fields is not None and isinstance(required_fields, str):
             required_fields = json.loads(required_fields)
+        if ic_horizons is not None and isinstance(ic_horizons, str):
+            ic_horizons = json.loads(ic_horizons)
     except json.JSONDecodeError as e:
         raise ParamError(f"bad_json: {e}") from e
     if not isinstance(factor, dict) or "operator" in factor or "metric" not in factor:
@@ -345,6 +374,8 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
         raise ParamError(f"bad_order: {order}")
     if top_n is None or top_n <= 0:
         raise ParamError("top_n 必须为正整数")
+    if industry_mode not in ("none", "industry_rank", "industry_neutral"):
+        raise ParamError(f"bad_industry_mode: {industry_mode}（允许 none/industry_rank/industry_neutral）")
     if filter_expr is not None:
         try:
             validate(filter_expr)
@@ -374,6 +405,13 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
     if required_fields:
         if isinstance(required_fields, list):
             metrics |= set(required_fields)
+    if diagnostics:
+        # 诊断的参考因子（factor_corr 对照系）也要并入装载（spec §10 规则 3）
+        from tools.diagnostics import REF_FACTORS
+        for rf in REF_FACTORS:
+            rf_metrics, _ = factor_signal.collect_data_requirements(
+                rf.get("metric", ""), None)
+            metrics |= rf_metrics
     panels = labdata.load_financial_union(covered, start, end, metrics, notice_fields)
     data = MarketData(closes, opens, volumes=volumes, market_closes=market,
                       pe_ttm_panel=panels.get("pe_ttm_panel"),
@@ -383,9 +421,12 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
                       balance_raw=panels.get("balance_raw"),
                       financials=panels.get("financials"))
     load_s = time.perf_counter() - t_load
+    industry_map = labdata.industry_mapping(covered) if (diagnostics and industry_mode in ("industry_rank", "industry_neutral")) else None
     payload, result = _run_template(data, covered, start, end, factor, rebalance,
                                     top_n, order, pos_filter, filter_expr,
-                                    benchmark, in_sample_end, quantiles=quantiles)
+                                    benchmark, in_sample_end, quantiles=quantiles,
+                                    diagnostics=diagnostics, industry_mode=industry_mode,
+                                    ic_horizons=ic_horizons, industry_map=industry_map)
     payload["timings"]["load_s"] = round(load_s, 3)
     payload["universe"] = {"type": "b1" if universe == "b1" else "list", "size": len(covered)}
     if save:

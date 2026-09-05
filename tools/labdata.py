@@ -445,3 +445,57 @@ def load_balance_raw(symbols: list[str]) -> pd.DataFrame | None:
     result = result.rename(columns={"NOTICE_DATE": "notice_date"})
     result = result.sort_values(["symbol", "notice_date"])
     return result
+
+
+def industry_mapping(symbols: list[str] | None = None) -> dict:
+    """申万一级行业映射：symbol（sh600519）→ 行业名。含 NA 计数。
+
+    数据源：data/sector/sw_l1_info.json（代码→名称）+ data/sector/components/{code}.json
+    （代码→成分股 6 位无前缀）。symbols 为 None 时返回全市场映射。
+    """
+    import json as _json
+    from pathlib import Path as _Path
+
+    sec_root = DATA_ROOT / "sector"
+    info_p = sec_root / "sw_l1_info.json"
+    comp_dir = sec_root / "components"
+    if not info_p.exists() or not comp_dir.is_dir():
+        return {}
+    try:
+        info = _json.loads(info_p.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    code2name: dict[str, str] = {}
+    for ind in info.get("industries", []):
+        code = str(ind.get("行业代码", "")).replace(".SI", "")
+        name = ind.get("行业名称")
+        if code and name:
+            code2name[code] = name
+    out: dict[str, str] = {}
+    for p in sorted(_Path(comp_dir).glob("*.json")):
+        code = p.stem
+        name = code2name.get(code)
+        if not name:
+            continue
+        try:
+            members = _json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for m in members:
+            raw = str(m.get("证券代码", ""))
+            if len(raw) == 6:
+                sym = _add_sec_prefix(raw)
+                out[sym] = name
+    if symbols is not None:
+        out = {s: out[s] for s in symbols if s in out}
+    return out
+
+
+def _add_sec_prefix(code: str) -> str:
+    if code.startswith(("sh", "sz", "bj")):
+        return code
+    if code.startswith("6") or code.startswith("9"):
+        return f"sh{code}"
+    if code.startswith(("4", "8")):
+        return f"bj{code}"
+    return f"sz{code}"

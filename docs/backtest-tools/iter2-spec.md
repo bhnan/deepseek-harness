@@ -130,7 +130,7 @@ Agent → trading_backtest_factor / tools backtest-factor（CLI）
 2. **不改既有字段语义**：v1 输出字段、旧 run JSON、旧单叶 filter 全部保持。
 3. **配置单一事实来源**：strategy.factor_signal + required_fields 一份配置，回测/扫描/诊断/校验（lineage --check）全部消费同一实现（`backtest/factor_signal.py` + `labdata.PANEL_REQUIREMENTS`）。
 4. **data/ 仍只读**：写权限仍限 `lab/runs`/`lab/evaluations`（经 lifecycle/store.py）。
-5. **不引入大体积进程内缓存**（用户明确：时间换空间）；`read_parquet columns=` 是主要手段，不加新 pip 依赖。
+5. **不引入大体积进程内缓存**（用户明确：时间换空间）；`read_parquet columns=` 是主要手段。**例外（用户 2026-09-05 批准）：新增 `scipy` 依赖**，用于 Spearman 秩相关与显著性 p 值（rank-IC / factor_corr），是唯一新增依赖。
 6. **空集不硬报错**（不打断 collect_signals），但"假空集"（装载缺失）必须 fail-fast。
 7. **扫描/回测两侧一致性**：同一 strategy 配置在两侧产出同一成员（同决策日）。
 

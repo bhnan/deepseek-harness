@@ -44,15 +44,21 @@
 | `tools/cli.py` | `backtest-factor` 同步 `--required-fields`、`--quantiles`（P1 已实现参数；`--diagnostics`/`--industry-neutral`/`--ic-horizons` 随 P2） |
 | `backtest/dsl.py` | **不改**（已验证天然支持组合） |
 
-### P2 — 因子诊断内置
+### P2 — 因子诊断内置 ✅ 已完成
+
+> **P2 门禁证据（2026-09-05）**：
+> - `tests/test_diagnostics.py` 9 例全过：rank-IC 动量因子符号为正且带 mean_p/sig_ratio、样本不足 note、相关矩阵形状/对角线/对称、industry_rank 组内序、industry_neutral 组内去均值精确值、NA 计数、none 透传、完整包两种形态。
+> - 真实数据端到端（2024-01-02~2025-12-31, return(5) asc, --diagnostics --industry-neutral industry_rank）：rank_ic h5 mean=-0.033/ir=-0.189/23 期，factor_corr 5×5 矩阵全数值（market_cap/pe_ttm 已并入装载并集），industry_rank na_count=0，耗时 10.4s。
+> - **修复记录**：①factor_corr 的 ref_factors 面板类 metric 必须并入装载并集（spec §10 规则 3），否则按需取数漏装 → market_cap/pe_ttm 相关为 None；②payload 键冲突（diagnostics 布尔参数 vs dict 输出）→ 参数走 `_diagnostics_flag`，resolved_config 记布尔、run 根记 dict。
+> - **依赖变更（用户批准）**：新增 scipy（Spearman + 显著性 p），spec §11 已更新；rank-IC 输出增 mean_p/sig_ratio。
+> - 全量 194 例（185 + 9）OK。
 
 | 文件 | 变更 |
 |---|---|
-| `backtest/factor_signal.py` 或 `tools/diagnostics.py`（视依赖就近） | ①`rank_ic(view, factor, symbols, horizons=[1,5,20])`：每期因子值与下期收益 Spearman 相关 → {mean, std, ir, pos_ratio}，样本不足提示；②`factor_corr(factor, ref_factors=[return20, volatility20, market_cap, pe_ttm])`：横截面 Spearman 相关矩阵；③`industry_rank` / `industry_neutral`（申万一级，`data/sector/components/*.json`，NA 行业入组计数） |
-| `tools/backtest_factor.py` | 入参 `--diagnostics`（布尔，默认 false）、`--industry-neutral`（none/industry_rank/industry_neutral）、`--ic-horizons`；输出并入 payload.diagnostics |
-| `tools/labdata.py` | 新增 `industry_mapping(symbols) -> dict`（从 components 构建 symbol→行业名，含 NA 计数） |
-
-**验证门禁（P2）**：诊断输出结构冒烟（自构造小池 rank-IC 符号与直觉一致、相关矩阵可输出、两种中性化跑通、NA 组计数）。
+| `tools/diagnostics.py`（**新建**） | ①`rank_ic`：调仓日横截面因子值与未来 h 日收益 Spearman 相关（scipy）→ {mean, std, ir, pos_ratio, mean_p, sig_ratio, n_periods}，样本不足 note；②`factor_corr`：横截面相关矩阵（names 带窗口标签如 return(5)，对角线 1，缺失记 None）；③`industry_adjust`：industry_rank（组内百分位）/ industry_neutral（组内去均值），NA 组计数；④`run_diagnostics` 完整包；⑤`REF_FACTORS` 参考因子常量（run_backtest 并入装载并集） |
+| `tools/backtest_factor.py` | 入参 `--diagnostics`（布尔，默认 false）、`--industry-neutral`（none/industry_rank/industry_neutral）、`--ic-horizons`；输出并入 payload.diagnostics；resolved_config 记布尔参数 |
+| `tools/labdata.py` | 新增 `industry_mapping(symbols) -> dict`（sw_l1_info.json 代码→名称 + components/*.json 代码→成分，NA 股票不映射） |
+| `tools/cli.py` | 同步 `--diagnostics`/`--industry-neutral`/`--ic-horizons` |
 
 ### P3 — lineage 扩展（tools/lineage.py）
 

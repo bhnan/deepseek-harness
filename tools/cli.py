@@ -107,6 +107,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--required-fields", help='显式数据需求声明 JSON 数组（缺省自动按 factor∪filter 推导）')
     sp.add_argument("--quantiles", type=int, default=None,
                     help="因子分位组回测组数 N≥2（缺省不跑；耗时 ≈ N×单次回测）")
+    sp.add_argument("--diagnostics", action="store_true", help="计算 rank-IC/因子相关/行业中性化（payload.diagnostics）")
+    sp.add_argument("--industry-neutral", choices=["none", "industry_rank", "industry_neutral"],
+                    default="none", help="行业中性化形态（默认 none）")
+    sp.add_argument("--ic-horizons", default=None, help="rank-IC 前瞻期 JSON 数组，如 [1,5,20]")
     sp.add_argument("--start", help="回测区间起点 YYYY-MM-DD")
     sp.add_argument("--end", help="回测区间终点 YYYY-MM-DD")
     sp.add_argument("--in-sample-end", help="样本内外分段截止 YYYY-MM-DD")
@@ -236,7 +240,9 @@ def dispatch(args) -> dict:
             filter_expr=args.filter, start=args.start, end=args.end,
             in_sample_end=args.in_sample_end, benchmark=args.benchmark,
             save=args.save, experiment_id=args.experiment_id,
-            required_fields=args.required_fields, quantiles=args.quantiles)
+            required_fields=args.required_fields, quantiles=args.quantiles,
+            diagnostics=args.diagnostics, industry_mode=args.industry_neutral,
+            ic_horizons=args.ic_horizons)
     if args.cmd == "lab-sync":
         from tools.lab_sync import build_parser as lab_sync_parser, dispatch_cmd
 
