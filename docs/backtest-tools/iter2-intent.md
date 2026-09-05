@@ -120,7 +120,7 @@ v1 之后，在 idea_030（亏损股困境反转）验证实战中暴露五类�
 | `schemas/`（backtest run schema) | 新增字段（逐期持仓/月度序列/分位组/换手/诊断） | 加法 |
 | `tools/lineage.py` | 输出扩展：信号近期表现 + 组合 NAV + 横向检索 + check 新项 | 修改 |
 | `tools/lab_sync.py` | （如需要）strategy 绑定字段自动填充 | 小改 |
-| `~/.dsh/plugins/trading-tools/` | trading_backtest_factor 描述/参数说明同步 | 描述级 |
+| `~/.dsh/plugins/trading-tools/`（`lib/index.js` 注册表，工作区外） | **trading_backtest_factor**：filter 参数语义扩展（AND/OR/NOT 组合）+ 新增 required_fields/diagnostics/industry_neutral/quantiles/ic_horizons 可选参数 + 返回 warning/run_path/耗时语义；**trading_lab_sync**：data 示例与描述同步 required_fields 与扩展字段；其余 19 个工具不受影响。改后 node 模块加载验证 | 描述+参数级 |
 | `~/.dsh/plugins/trading-dashboard/`（web 插件） | 实验室/信号/组合页增加关联标识与近期表现入口 | UI 加法 |
 | `.dsh/skills/trading-data-access/` | BACKTESTING.md / COMMANDS.md 同步新参数与新输出 | 文档 |
 | 测试 | 新增：组合 filter 单测、列裁剪等价性、两侧一致性、lineage 表现输出 | 新增 |
