@@ -71,13 +71,16 @@
 |---|
 | ①`--strategy <id>` 横向检索（`strategy_performance`）：idea/signal/composition 绑定 + registered/status + signal 侧 performance_tail（最近 signals.json performance_curve 尾部 10 点）+ composition nav_history 尾部 + status + referenced/declared 字段（声明校验依据）；②`derive` 每条链路 signal 附 `performance_tail`；③`--check` 新增 `declared_vs_referenced`（factor/filter 引用 ⊆ required_fields，面板类 metric 才强制；close/volume 等价格字段由 load_universe 常备不强制）与 `declared_known`（KNOWN_FIELDS 值域白名单）；两者均 warning 级，不翻转 `--check` ok |
 
-### P4 — 工具注册表同步（`~/.dsh/plugins/trading-tools/lib/index.js`，工作区外）
+### P4 — 工具注册表同步（`~/.dsh/plugins/trading-tools/lib/index.js`，工作区外）✅ 已完成
+
+> **P4 门禁证据（2026-09-05）**：
+> - node ESM 加载 OK；fake-ctx apply 注册 22 工具成功；`trading_backtest_factor` 参数表 18 项（含新增 required_fields/quantiles/diagnostics/industry_neutral/ic_horizons），filter 描述含"组合"，diagnostics 类型 boolean，lab-sync 示例含 required_fields。
+> - **需求六补全**：`create_from_strategy` 组合创建后反向更新 idea.linked_strategies（`_link_strategy_to_idea`，strategy.json 为唯一事实来源）；`tests/test_portfolio_binding.py` 5 例全过（追加/更新/缺失 strategy/缺失 idea/无 idea_id）。
+> - 全量 209 例（204 + 5）OK。
 
 | 变更 |
 |---|
-| `trading_backtest_factor`：`filter` 描述改"支持 AND/OR/NOT 组合"；新增参数 required_fields/diagnostics/industry_neutral/quantiles/ic_horizons；description 补空集 warning 与 run JSON 落盘说明；`trading_lab_sync`：data 示例补充 required_fields 与丰富输出字段 |
-
-**验证门禁（P4）**：node 模块加载 + 参数表冒烟；文件改动走 danger-full-access 审批。
+| `trading_backtest_factor`：`filter` 描述改"支持 AND/OR/NOT 组合"；新增参数 required_fields/diagnostics/industry_neutral/quantiles/ic_horizons（diagnostics 入 BOOL_KEYS）；description 补空集 warning 与 run JSON 落盘说明与耗时提示；`trading_lab_sync`：data 示例补充 required_fields；`tools/portfolio.py`：`create_from_strategy` 成功后 `_link_strategy_to_idea` 反向更新 idea.linked_strategies（composition_id/status） |
 
 ### P5 — 看板 UI（`~/.dsh/plugins/trading-dashboard/`，工作区外）
 

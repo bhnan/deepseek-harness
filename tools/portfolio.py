@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from pipeline.portfolio_book import PortfolioBook, PortfolioError
 from pipeline.portfolio_market import SnapshotMarket
@@ -9,6 +10,54 @@ from pipeline.portfolio_market import SnapshotMarket
 from . import _util
 from ._util import DataError, ParamError
 from .normalize import normalize
+
+LAB_ROOT = Path(__file__).resolve().parent.parent / "lab"
+
+
+def _link_strategy_to_idea(strategy_id: str, composition_id: str) -> dict | None:
+    """策略侧绑定（iter2 需求六）：组合创建后反向更新 idea.linked_strategies。
+
+    strategy.json 是唯一事实来源（idea_id/signal_id），linked_strategies 仅为
+    看板/检索展示维护。返回更新的 idea 摘要；找不到 strategy/idea 时静默 None。
+    """
+    st_dir = LAB_ROOT / "strategies" / strategy_id
+    st = None
+    if st_dir.is_dir():
+        vdir = st_dir / "versions"
+        versions = sorted(d.name for d in vdir.iterdir() if d.is_dir()) if vdir.is_dir() else []
+        p = vdir / versions[-1] / "strategy.json" if versions else st_dir / "v001" / "strategy.json"
+        if p.exists():
+            try:
+                st = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                st = None
+    if not st:
+        return None
+    idea_id = st.get("idea_id")
+    if not idea_id:
+        return None
+    idea_path = LAB_ROOT / "ideas" / f"{idea_id}.json"
+    if not idea_path.exists():
+        return None
+    try:
+        idea = json.loads(idea_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    linked = idea.setdefault("linked_strategies", [])
+    entry = {"id": strategy_id, "status": "active", "composition_id": composition_id}
+    found = False
+    for e in linked:
+        if isinstance(e, dict) and e.get("id") == strategy_id:
+            e.update(entry)          # 更新 composition_id/status
+            found = True
+            break
+    if not found:
+        linked.append(entry)
+    try:
+        idea_path.write_text(json.dumps(idea, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        return None
+    return {"idea_id": idea_id, "strategy_id": strategy_id, "composition_id": composition_id}
 
 
 def create_manual(request_text: str) -> dict:
@@ -68,6 +117,10 @@ def create_from_strategy(*, strategy_id: str, signal_date: str) -> dict:
         raise DataError(str(error)) from error
     response = _response(state)
     pending = state["pending_order"]
+    # iter2 需求六：策略侧绑定反向更新（idea.linked_strategies 补 composition_id）
+    comp_id = state.get("id") or state.get("composition_id")
+    if comp_id:
+        _link_strategy_to_idea(strategy_id, comp_id)
     response.update(
         {
             "signal_date": pending["signal_date"],
