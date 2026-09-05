@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import time
 from datetime import datetime
 
 import pandas as pd
@@ -70,6 +71,9 @@ def _save(payload: dict, result, experiment_id: str) -> dict:
                 "universe": payload["universe"], "pos_filter": payload["pos_filter"],
                 "filter": payload["filter"], "period": payload["period"],
                 "benchmark": payload["benchmark"]}
+    for k in ("required_fields", "quantiles", "in_sample_end"):
+        if payload.get(k) is not None:
+            resolved[k] = payload[k]
     m = payload["metrics"]
     strat = m.get("strategy", {})
     if any(strat.get(k) is None for k in ("annual_return", "sharpe", "max_drawdown")):
@@ -91,6 +95,11 @@ def _save(payload: dict, result, experiment_id: str) -> dict:
         "resolved_config": resolved,
         "guardrails": result.guardrails,
     }
+    # iter2 输出丰富化：扩展字段（全可选）写入 run JSON 根（schema 已放行）
+    for k in ("holdings_history", "monthly_returns", "quantile_groups", "turnover",
+              "diagnostics", "timings", "warnings"):
+        if payload.get(k) is not None:
+            run[k] = payload[k]
     evaluation = {
         "id": eval_id,
         "run_id": run_id,
@@ -120,28 +129,84 @@ def _save(payload: dict, result, experiment_id: str) -> dict:
             "paths": [_rel(run_path), _rel(eval_path)]}
 
 
+FEES_TOTAL = 0.00031 + 0.00031 + 0.0005   # 买卖佣金 + 印花税（与引擎 DEFAULT_EXECUTION 对齐）
+
+
+def _one_way_turnover(prev: list[str], cur: list[str]) -> float:
+    """单边换手率：最大单侧变化数 / max(两份清单长度)。空仓→空仓记 0。"""
+    if not prev and not cur:
+        return 0.0
+    n = max(len(prev), len(cur))
+    if n == 0:
+        return 0.0
+    p, c = set(prev), set(cur)
+    return max(len(p - c), len(c - p)) / n
+
+
+def _monthly_returns(equity: pd.Series, bench: pd.Series | None) -> dict | None:
+    """月末净值 → 月收益序列 {dates, portfolio, benchmark}。基准缺失只给 portfolio。"""
+    def _to_monthly(eq: pd.Series):
+        if eq is None or eq.empty:
+            return None
+        m = eq.resample("ME").last()
+        return m.pct_change().dropna() if len(m) >= 2 else None
+    p = _to_monthly(equity)
+    if p is None:
+        return None
+    b = _to_monthly(bench) if bench is not None else None
+    idx = p.index if b is None else p.index.intersection(b.index)
+    out: dict = {"dates": [d.strftime("%Y-%m") for d in idx],
+                 "portfolio": [round(float(v), 6) for v in p.loc[idx]]}
+    if b is not None:
+        out["benchmark"] = [round(float(v), 6) for v in b.loc[idx]]
+    return out
+
+
 def _run_template(data: MarketData, covered: list[str], start: str, end: str,
                   factor: dict, rebalance: str, top_n: int, order: str,
                   pos_filter: bool, filter_expr: dict | None,
-                  benchmark: str, in_sample_end: str | None):
-    """模板核心（数据已装载，可测试注入）。返回 (payload, engine_result)。"""
+                  benchmark: str, in_sample_end: str | None,
+                  quantiles: int | None = None):
+    """模板核心（数据已装载，可测试注入）。返回 (payload, engine_result)。
+
+    iter2 扩展（全可选，向后兼容）：
+      holdings_history / turnover / monthly_returns / timings / warnings / quantile_groups
+    """
+    import time as _t
+
     idx = data.closes.index
     days = idx[(idx >= pd.Timestamp(start)) & (idx <= pd.Timestamp(end))]
     if len(days) < 3:
         raise DataError(f"period_no_data: {start}~{end} 仅 {len(days)} 个交易日")
     reb_days = _rebalance_days(days, rebalance)
-    state = {"target": [], "empty_days": []}
+    state = {"target": [], "empty_days": [], "history": [], "prev": []}
+    factor_s = 0.0
 
     def strategy(view, day):
+        nonlocal factor_s
         if day in reb_days:
-            state["target"] = _pick(view, factor, covered, top_n, order,
-                                    pos_filter, filter_expr)
-            if filter_expr is not None and not state["target"]:
+            t0 = _t.perf_counter()
+            cur = _pick(view, factor, covered, top_n, order, pos_filter, filter_expr)
+            factor_s += _t.perf_counter() - t0
+            state["target"] = cur
+            if filter_expr is not None and not cur:
                 state["empty_days"].append(str(day.date()))
+            turnover = _one_way_turnover(state["prev"], cur)
+            n = max(len(state["prev"]), len(cur))
+            state["history"].append({
+                "date": str(day.date()),
+                "symbols": [{"symbol": s, "weight": round(1.0 / n, 6)} for s in cur] if n else [],
+                "turnover": round(turnover, 6),
+                # 成本估算：单边换手率 × 全仓费率（与引擎费用模型同口径，TradeRecord 无数量，标注估算）
+                "cost_est": round(turnover * FEES_TOTAL, 8),
+            })
+            state["prev"] = cur
         return state["target"]
 
+    t0 = _t.perf_counter()
     engine = BacktestEngine(data)
     result = engine.run(strategy, days[0], days[-1])
+    backtest_s = _t.perf_counter() - t0
     mkt = data.market_closes
     if mkt is None or mkt.empty:
         raise DataError(f"benchmark_not_found: {benchmark}")
@@ -153,6 +218,19 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
         n = len(state["empty_days"])
         shown = ", ".join(state["empty_days"][:5]) + ("..." if n > 5 else "")
         warnings.append(f"filter 空集: {n} 个调仓日无股票通过（{shown}）；结果可能无意义，请核对 filter 与数据声明")
+    # 换手/成本汇总（年化 = 每次调仓均值 × 年调仓次数）
+    tos = [h["turnover"] for h in state["history"]]
+    annual_turnover = None
+    if tos and len(days):
+        years = max(len(days) / 252.0, 1e-9)
+        annual_turnover = round(sum(tos) / len(tos) * (len(tos) / years), 4)
+    quantile_groups = None
+    if quantiles is not None and quantiles > 1:
+        tq = _t.perf_counter()
+        quantile_groups, q_warn = _quantile_groups(data, covered, days, reb_days, factor,
+                                                   quantiles, bench)
+        warnings.extend(q_warn)
+        warnings.append(f"quantile_groups: {quantiles} 组引擎跑耗时 {round(_t.perf_counter() - tq, 1)}s")
     payload = {
         "factor": factor, "rebalance": rebalance, "top_n": top_n, "order": order,
         "pos_filter": pos_filter, "filter": filter_expr,
@@ -160,12 +238,83 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
         "period": {"start": str(days[0].date()), "end": str(days[-1].date()),
                    "trading_days": int(len(days))},
         "benchmark": benchmark,
+        "in_sample_end": in_sample_end,
+        "quantiles": quantiles,
         "metrics": summary,
         "guardrails": result.guardrails,
         "latest_holdings": state["target"],
         "warnings": warnings,
+        "holdings_history": state["history"],
+        "monthly_returns": _monthly_returns(result.equity, bench),
+        "turnover": {"annual_turnover": annual_turnover,
+                     "avg_cost_drag": round(sum(h["cost_est"] for h in state["history"]) / len(state["history"]), 8) if state["history"] else None},
+        "timings": {"load_s": None, "factor_s": round(factor_s, 3), "backtest_s": round(backtest_s, 3)},
     }
+    if quantile_groups is not None:
+        payload["quantile_groups"] = quantile_groups
+    req_metrics, _ = factor_signal.collect_data_requirements(
+        factor.get("metric", ""), filter_expr)
+    payload["required_fields"] = sorted(req_metrics) if req_metrics else None
     return payload, result
+
+
+def _quantile_groups(data: MarketData, covered: list[str], days, reb_days: set,
+                     factor: dict, n: int, bench: pd.Series) -> tuple[dict, list[str]]:
+    """因子分位组回测：每个调仓日按因子值分 n 组（等权持有组内全部），每组独立跑引擎。
+
+    耗时：n 次引擎调用（约等于 n 倍单次回测；market_cap 类因子单次 ~300s，勿轻用）。
+    返回 ({n, groups, qN_minus_q1}, warnings)。
+    """
+    import time as _t
+    from backtest.engine import BacktestEngine
+
+    warnings: list[str] = []
+    results: dict[int, pd.Series] = {}
+    counts: dict[int, list[int]] = {q: [] for q in range(1, n + 1)}
+    engine_proto = BacktestEngine(data)
+
+    for q in range(1, n + 1):
+        state = {"target": [], "cnt": []}
+
+        def strategy(view, day):
+            if day in reb_days:
+                # 单次全池 rank（与主回测同一 factor_signal 实现），按分位切片
+                ranked = factor_signal.rank(view, factor, covered, len(covered), "desc")
+                ordered = [s for s, _ in ranked]
+                lo = (q - 1) * len(ordered) // n
+                hi = q * len(ordered) // n
+                members = ordered[lo:hi] or (ordered[-1:] if q == n else [])
+                state["target"], state["cnt"] = members, len(members)
+            return state["target"]
+
+        res = engine_proto.run(strategy, days[0], days[-1])
+        results[q] = res.equity
+    # 组表现
+    def _ann(eq: pd.Series) -> float | None:
+        if eq is None or len(eq) < 2 or eq.iloc[0] == 0:
+            return None
+        years = len(eq) / 252.0
+        return float((eq.iloc[-1] / eq.iloc[0]) ** (1 / years) - 1)
+    b_ann = _ann(bench)
+    groups = []
+    for q in range(1, n + 1):
+        eq = results[q]
+        avg = _ann(eq)
+        groups.append({"q": q, "avg_ret": avg,
+                       "excess": (avg - b_ann) if (avg is not None and b_ann is not None) else None,
+                       "n_stocks": int(len(covered) / n)})
+    spread = {}
+    if n >= 2 and len(results[1]) and len(results[n]):
+        # 组间收益差（最高组 - 最低组，全期累计差）+ 月度超额 t（样本不足时 t=null）
+        try:
+            spread_value = round((results[n].iloc[-1] / results[n].iloc[0])
+                                 / (results[1].iloc[-1] / results[1].iloc[0]) - 1, 4)
+        except Exception:
+            spread_value = None
+        from tools.stats import monthly_excess_t
+        met = monthly_excess_t(results[n], results[1])
+        spread = {"value": spread_value, "t": (met.get("t") if met else None)}
+    return {"n": n, "groups": groups, f"q{n}_minus_q1": spread}, warnings
 
 
 def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str = "desc",
@@ -173,8 +322,12 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
                  start: str | None = None, end: str | None = None,
                  in_sample_end: str | None = None, benchmark: str = "sh000905",
                  save: bool = False, experiment_id: str = "adhoc",
-                 required_fields=None) -> dict:
-    """T1 因子模板回测主入口（装载真实数据 → 模板核心 → 可选落盘）。"""
+                 required_fields=None, quantiles: int | None = None) -> dict:
+    """T1 因子模板回测主入口（装载真实数据 → 模板核心 → 可选落盘）。
+
+    quantiles: N≥2 时额外跑因子分位组回测（N 次引擎调用，耗时 ≈ N×单次回测；
+    返回 payload.quantile_groups）。缺省 None 不跑。
+    """
     # ---- 入参规范化 ----
     try:
         factor = json.loads(factor) if isinstance(factor, str) else factor
@@ -212,6 +365,7 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
     if not start:
         start = (pd.Timestamp(end) - pd.DateOffset(years=1)).strftime("%Y-%m-%d")
     # ---- 装载 + 核心 ----
+    t_load = time.perf_counter()
     closes, opens, volumes, covered = labdata.load_universe(symbols, start, end)
     market = labdata.load_market_closes(benchmark)
     # iter2 细粒度按需取数：factor ∪ filter ∪ required_fields 决定装载哪些面板/列
@@ -228,9 +382,11 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
                       factor_raw=panels.get("factor_raw"),
                       balance_raw=panels.get("balance_raw"),
                       financials=panels.get("financials"))
+    load_s = time.perf_counter() - t_load
     payload, result = _run_template(data, covered, start, end, factor, rebalance,
                                     top_n, order, pos_filter, filter_expr,
-                                    benchmark, in_sample_end)
+                                    benchmark, in_sample_end, quantiles=quantiles)
+    payload["timings"]["load_s"] = round(load_s, 3)
     payload["universe"] = {"type": "b1" if universe == "b1" else "list", "size": len(covered)}
     if save:
         payload["saved"] = _save(payload, result, experiment_id)

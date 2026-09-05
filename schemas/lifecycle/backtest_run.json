@@ -50,6 +50,101 @@
         "logs": { "type": "string" }
       },
       "additionalProperties": true
+    },
+    "holdings_history": {
+      "type": "array",
+      "description": "调仓日持仓快照（iter2 输出丰富化，可选）",
+      "items": {
+        "type": "object",
+        "required": ["date", "symbols"],
+        "properties": {
+          "date": { "type": "string", "format": "date" },
+          "symbols": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["symbol"],
+              "properties": {
+                "symbol": { "type": "string" },
+                "weight": { "type": "number" }
+              },
+              "additionalProperties": true
+            }
+          },
+          "turnover": { "type": "number", "description": "单边换手率（目标差集占比）" },
+          "cost": { "type": "number", "description": "成本估算（差值×开盘价×费率，标注估算口径）" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "monthly_returns": {
+      "type": "object",
+      "description": "月度收益序列（组合 vs 基准），可选",
+      "properties": {
+        "dates": { "type": "array", "items": { "type": "string" } },
+        "portfolio": { "type": "array", "items": { "type": "number" } },
+        "benchmark": { "type": "array", "items": { "type": "number" } }
+      },
+      "additionalProperties": true
+    },
+    "quantile_groups": {
+      "type": "object",
+      "description": "因子分位组回测对比（Q10±可参数化），可选",
+      "properties": {
+        "n": { "type": "integer" },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["q"],
+            "properties": {
+              "q": { "type": "integer" },
+              "avg_ret": { "type": ["number", "null"] },
+              "excess": { "type": ["number", "null"] },
+              "n_stocks": { "type": "integer" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "q10_minus_q1": {
+          "type": "object",
+          "properties": {
+            "value": { "type": ["number", "null"] },
+            "t": { "type": ["number", "null"] }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "turnover": {
+      "type": "object",
+      "description": "换手与成本汇总（可选）",
+      "properties": {
+        "annual_turnover": { "type": ["number", "null"] },
+        "avg_cost_drag": { "type": ["number", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "diagnostics": {
+      "type": "object",
+      "description": "因子诊断（rank-IC/相关/中性化，P2），可选",
+      "additionalProperties": true
+    },
+    "timings": {
+      "type": "object",
+      "description": "分段耗时（装载/因子/回测，可选）",
+      "properties": {
+        "load_s": { "type": ["number", "null"], "description": "装载耗时；测试注入路径无装载段为 null" },
+        "factor_s": { "type": ["number", "null"] },
+        "backtest_s": { "type": ["number", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "warnings": {
+      "type": "array",
+      "description": "运行告警（空集/面板缺失/IC 样本不足等）",
+      "items": { "type": "string" }
     }
   },
   "additionalProperties": false

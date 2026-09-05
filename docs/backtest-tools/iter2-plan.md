@@ -29,16 +29,20 @@
 | `pipeline/collect_signals.py` | `run_stock_factor_scan` 改调 `factor_signal.rank`（复用同一实现）+ `load_financial_union`；filter 求值异常由静默 continue 改为跳过+计数，计数>0 时 derived 附 `warning`；note/`dsl_rules` 兼容组合 filter 形态；空集保留现有显式 note |
 | `tools/cli.py` | `backtest-factor` 新增 `--required-fields`；`--filter` help 注明支持组合节点 |
 
-### P1 — filter 组合放行 + 输出丰富化（全部落 run JSON）
+### P1 — filter 组合放行 + 输出丰富化（全部落 run JSON）✅ 已完成
+
+> **P1 门禁证据（2026-09-05）**：
+> - `tests/test_backtest_warnings.py`（真空集 warning / panel_missing fail-fast / run JSON 落盘 schema 校验 / 旧 run 可读）+ `tests/test_dsl_composite_filter.py`（AND/OR/NOT 嵌套、三层嵌套、单叶兼容、非法拒绝）共 15 例全过。
+> - 全量 `unittest discover` 185 例（170 + 新增 15）OK。
+> - schema 校验在测试中实际拦截过两处并已修正：`timings.load_s` 测试注入路径为 null → schema 放宽为 `["number","null"]`；扩展字段落盘 → `_save` 复制 payload 扩展字段到 run JSON 根。
+> - **量化决策更新**：`quantiles` 默认 None 不跑分位组（实测 market_cap 类因子单次引擎 ~300s，10 次 ≈ 50 分钟，远超 plan 原估"~10s"；return 类因子 ~18.5s/次×10≈185s 可接受）。显式传参才承担耗时，工具返回注明。单组全池年回测耗时 A/B 确认非 P0/P1 引入（market_cap 视图全表布尔过滤为既有行为，spec §11 不引入进程内缓存）。
 
 | 文件 | 变更 |
 |---|---|
 | `schemas/lifecycle/backtest_run.json` | 根部 `additionalProperties: false` 追加可选字段：`holdings_history`/`monthly_returns`/`quantile_groups`/`turnover`/`diagnostics`/`timings`/`warnings`（结构见 spec §6） |
-| `tools/backtest_factor.py` | `_run_template` 扩展：①`holdings_history`：每次调仓记录目标清单与权重（来自 factor_signal.pick 的快照）；②`monthly_returns`：从 `result.equity` 与 bench 对齐月末点；③`quantile_groups`：在调仓日基于 factor 值分位（默认 Q10，可参数化），每个分位组等权跑引擎（10 次调用，数据已装载，预计增加 ~10s）；④`turnover`：目标差集占比（单边换手率）+ 成本估算（差值×开盘价×费率，标注估算口径）；⑤`timings`：装载/因子/回测三段耗时；⑥`warnings` 汇总；⑦新增入参 `quantiles` |
-| `tools/cli.py` | `backtest-factor` 子命令同步新参数（`--required-fields`、`--quantiles`、`--diagnostics`、`--industry-neutral`、`--ic-horizons`） |
+| `tools/backtest_factor.py` | `_run_template` 扩展：①`holdings_history`：每次调仓记录目标清单与等权权重、单边换手率、成本估算（单边换手×全仓费率，TradeRecord 无数量，标注 cost_est）；②`monthly_returns`：从 `result.equity` 与 bench 对齐月末点；③`quantile_groups`：调仓日按 factor 值分位（参数化 N），每组等权跑引擎（N 次调用，共用同一 factor_signal.rank）；④`turnover`：年化换手 + 平均成本拖累；⑤`timings`：load_s/factor_s/backtest_s；⑥`warnings` 汇总（空集 + quantile 耗时）；⑦入参 `quantiles`；⑧`_save` 落盘扩展字段到 run JSON 根、resolved_config 补 required_fields/quantiles/in_sample_end |
+| `tools/cli.py` | `backtest-factor` 同步 `--required-fields`、`--quantiles`（P1 已实现参数；`--diagnostics`/`--industry-neutral`/`--ic-horizons` 随 P2） |
 | `backtest/dsl.py` | **不改**（已验证天然支持组合） |
-
-**验证门禁（P1）**：`tests/test_backtest_warnings.py`（真空集 warning、panel_missing fail-fast）+ `tests/test_dsl_composite_filter.py`（AND/OR/NOT 嵌套、单叶兼容、非法拒绝）+ run JSON 落盘 schema 校验通过 + 旧 run 仍可读。
 
 ### P2 — 因子诊断内置
 

@@ -105,6 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--pos-filter", action="store_true", help="只持因子值>0")
     sp.add_argument("--filter", help='可选 DSL 布尔筛选 JSON（叶子或 {operator:AND/OR/NOT, conditions:[...]} 组合）')
     sp.add_argument("--required-fields", help='显式数据需求声明 JSON 数组（缺省自动按 factor∪filter 推导）')
+    sp.add_argument("--quantiles", type=int, default=None,
+                    help="因子分位组回测组数 N≥2（缺省不跑；耗时 ≈ N×单次回测）")
     sp.add_argument("--start", help="回测区间起点 YYYY-MM-DD")
     sp.add_argument("--end", help="回测区间终点 YYYY-MM-DD")
     sp.add_argument("--in-sample-end", help="样本内外分段截止 YYYY-MM-DD")
@@ -234,7 +236,7 @@ def dispatch(args) -> dict:
             filter_expr=args.filter, start=args.start, end=args.end,
             in_sample_end=args.in_sample_end, benchmark=args.benchmark,
             save=args.save, experiment_id=args.experiment_id,
-            required_fields=args.required_fields)
+            required_fields=args.required_fields, quantiles=args.quantiles)
     if args.cmd == "lab-sync":
         from tools.lab_sync import build_parser as lab_sync_parser, dispatch_cmd
 
