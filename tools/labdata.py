@@ -72,11 +72,12 @@ def _bare_code(symbol: str) -> str:
     return symbol
 
 
-def load_factor_panel(use_all: bool = False) -> pd.DataFrame | None:
+def load_factor_panel(use_all: bool = False, columns: list[str] | None = None) -> pd.DataFrame | None:
     """装载估值因子面板（PE_TTM/PB/MarketCap），symbol 已标准化为 sh/sz/bj 前缀。
 
     use_all=True → 全市场（5550 只），否则 B1（499 只）。
-    返回 DataFrame 含 [symbol, notice_date, pe_ttm, pb, market_cap_yi]。
+    columns 指定时按需读列（iter2 细粒度取数；symbol/notice_date 恒在）。
+    返回 DataFrame 含 [symbol, notice_date, pe_ttm, pb, market_cap_yi]（或裁剪子集）。
     """
     p = FACTOR_PANEL_ALL if use_all else FACTOR_PANEL_B1
     # B1 也回退到全市场（B1 面板可能不存在）
@@ -84,7 +85,7 @@ def load_factor_panel(use_all: bool = False) -> pd.DataFrame | None:
         p = FACTOR_PANEL_ALL
     if not p.exists():
         return None
-    df = pd.read_parquet(p)
+    df = pd.read_parquet(p) if columns is None else pd.read_parquet(p, columns=columns)
     if df.empty:
         return None
     # 标准化 symbol：纯数字 → 带前缀（与 B1 池符号一致）
@@ -110,10 +111,10 @@ def load_pe_ttm_wide(symbols: list[str], start: str | None = None,
     返回 DataFrame（index=date, columns=symbols），NaN=无数据；
     start/end 可裁剪到区间。先过滤再 pivot（内存友好）。
     """
-    # 优先用全市场面板（更大范围）
-    panel = load_factor_panel(use_all=True)
+    # 优先用全市场面板（更大范围）；列裁剪至宽表所需（iter2 细粒度取数）
+    panel = load_factor_panel(use_all=True, columns=["symbol", "notice_date", "pe_ttm"])
     if panel is None:
-        panel = load_factor_panel(use_all=False)
+        panel = load_factor_panel(use_all=False, columns=["symbol", "notice_date", "pe_ttm"])
     if panel is None:
         return None
     # 先按股票集合 + notice_date 裁剪，再 pivot（避免 484 万行全量 pivot 内存爆炸）
@@ -140,13 +141,13 @@ def load_fscore_wide(symbols: list[str], start: str | None = None,
 
     返回 DataFrame（index=date, columns=symbols），NaN=无数据。
     """
-    # 先试全市场，再试 B1
+    # 先试全市场，再试 B1；列裁剪至宽表所需（iter2 细粒度取数）
     p = DATA_ROOT / "pit_financial" / "fscore_panel_all.parquet"
     if not p.exists():
         p = DATA_ROOT / "pit_financial" / "fscore_panel_b1.parquet"
     if not p.exists():
         return None
-    df = pd.read_parquet(p)
+    df = pd.read_parquet(p, columns=["symbol", "notice_date", "fscore"])
     if df.empty:
         return None
     def _add_prefix(code: str) -> str:

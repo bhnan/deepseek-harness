@@ -131,6 +131,13 @@
 6. P5（看板 UI）→ 审批 → 重建 → 目检
 7. 文档同步（BACKTESTING.md / COMMANDS.md / TOOL_CATALOG.md）+ 最终全量回归
 
+> **收尾核对（2026-09-05，P0-P5 交付后）**：
+> - §4.7 文档同步：BACKTESTING.md/COMMANDS.md/TOOL_CATALOG.md 在本仓库不存在（工具清单在插件 index.js，P4 已同步）→ 实际落点为 `docs/backtest-tools/spec.md` §4.1 参数表（+5 新参数与组合 filter 说明、输出扩展指引）✅。
+> - §3 风险表"扫描快照比对"缓解：只读重跑 2026-09-04 扫描与存档比对——small-cap-fscore4 逐成员一致；small-cap-pure 新 10 = 旧 20 的前缀（topn_change 生效，非回归）；fscore-reversal 与存档不同但 **旧代码同数据重跑 = 新代码输出**（A/B git stash 对照），差异为数据版本漂移（存档盘中 a_spot 补价 vs 晚间 hfq 补齐），非代码回归 ✅。
+> - §2 计划的"两侧一致性"显式测试补齐：`test_factor_signal_shared.TwoSideConsistency` 2 例 ✅。
+> - P0 表 ② 补齐：`load_factor_panel(columns=)` + `load_pe_ttm_wide`/`load_fscore_wide` 内部读取列裁剪（pe_ttm 宽表 6 列→3 列）✅。
+> - 全量 211 例（209 + 2）OK ✅。根目录两个一次性复盘回填脚本（review_20260902.py / update_review.py，被 scripts/review_agent.sh 泛化机制取代、无任何引用）已删除 ✅。
+
 ## 5. 待确认
 
 | 项 | 建议 | 状态 |

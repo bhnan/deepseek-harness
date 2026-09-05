@@ -148,5 +148,40 @@ class CompositeFilterEval(unittest.TestCase):
         self.assertEqual(len(errors), 3)
 
 
+class TwoSideConsistency(unittest.TestCase):
+    """spec §10 规则 7：同一 strategy 配置在回测与扫描两侧产出同一成员（同决策日）。"""
+
+    def test_backtest_holdings_match_scan_rank(self):
+        """回测模板最新持仓（末调仓日 pick）≈ 扫描侧同决策日 rank 选股。"""
+        from tools.backtest_factor import _run_template, _rebalance_days
+
+        md = build_data()
+        start, end = str(IDX[0].date()), str(IDX[-1].date())
+        # 回测侧：daily 调仓 → 最新持仓 = 末日 pick
+        payload, _ = _run_template(md, ["A", "B", "C"], start, end, FACTOR,
+                                   "daily", 2, "desc", False, None, "sh000905", None)
+        # 扫描侧：同决策日、同配置，直接调共享 pick（run_stock_factor_scan 内部同一路径）
+        view = md.as_of(IDX[-1])
+        scan_members = factor_signal.pick(view, FACTOR, ["A", "B", "C"], 2, "desc")
+        self.assertEqual(payload["latest_holdings"], scan_members)
+
+    def test_composite_filter_two_side(self):
+        """组合 filter 配置在两侧同样一致（含 filter 路径）。"""
+        from tools.backtest_factor import _run_template
+
+        md = build_data()
+        start, end = str(IDX[0].date()), str(IDX[-1].date())
+        expr = {"operator": "OR", "conditions": [
+            {"metric": "return", "op": ">", "value": 0.01, "args": {"window": 10}},
+            {"metric": "return", "op": "<", "value": -0.01, "args": {"window": 10}},
+        ]}
+        payload, _ = _run_template(md, ["A", "B", "C"], start, end, FACTOR,
+                                   "daily", 3, "desc", False, expr, "sh000905", None)
+        view = md.as_of(IDX[-1])
+        scan_members = factor_signal.pick(view, FACTOR, ["A", "B", "C"], 3, "desc",
+                                          filter_expr=expr)
+        self.assertEqual(set(payload["latest_holdings"]), set(scan_members))
+
+
 if __name__ == "__main__":
     unittest.main()

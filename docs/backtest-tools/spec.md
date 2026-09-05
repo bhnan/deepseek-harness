@@ -63,12 +63,19 @@ Agent → trading_backtest_factor 工具 / tools backtest-factor（CLI）
 | `order` | enum | — | `desc` | desc=动量 / asc=反转 |
 | `universe` | string | — | `b1` | `b1`（B1 全池）或逗号分隔代码 |
 | `pos_filter` | bool | — | false | 只持因子值 > 0（全负则空仓） |
-| `filter` | JSON | — | — | 可选 DSL 布尔筛选（先筛后排） |
+| `filter` | JSON | — | — | 可选 DSL 布尔筛选（先筛后排）；iter2 起支持单叶或 `{operator:AND/OR/NOT, conditions:[...]}` 组合 |
+| `required_fields` | JSON 数组 | — | 自动推导 | iter2：显式数据需求声明（缺省按 factor∪filter 推导） |
+| `quantiles` | number | — | 不跑 | iter2：因子分位组回测组数 N≥2（耗时 ≈ N×单次回测） |
+| `diagnostics` | bool | — | false | iter2：rank-IC / 因子相关 / 行业中性化诊断 |
+| `industry_neutral` | enum | — | `none` | iter2：none / industry_rank / industry_neutral |
+| `ic_horizons` | JSON 数组 | — | `[1,5,20]` | iter2：rank-IC 前瞻期 |
 | `start` / `end` | string | — | 最近一年 | 回测区间 |
 | `in_sample_end` | string | — | — | 样本内外分段（可选） |
 | `benchmark` | string | — | `sh000905` | 基准指数（index_daily 内代码） |
 | `experiment_id` | string | — | `adhoc` | 落盘目录名 |
-| `save` | bool | — | false | true = 正式写 lab/runs + lab/evaluations |
+| `save` | bool | — | false | true = 正式写 lab/runs + lab/evaluations（含 iter2 丰富输出字段，见 iter2-spec §6） |
+
+iter2 输出扩展（run JSON 可选字段）：`holdings_history` / `monthly_returns` / `quantile_groups` / `turnover` / `diagnostics` / `timings` / `warnings`，结构见 `docs/backtest-tools/iter2-spec.md` §6。
 
 ### 4.2 流程
 
