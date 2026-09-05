@@ -382,7 +382,7 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
     import pandas as pd
 
     from backtest.data import MarketData
-    from backtest.dsl import _leaf_value, validate
+    from backtest import factor_signal
 
     factor = defn.get("factor_signal")
     if not factor:
@@ -419,9 +419,12 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
         market = labdata.load_market_closes()
     except Exception:
         pass
-    pe_ttm_wide = labdata.load_pe_ttm_wide(covered, start=start, end=end.strftime("%Y-%m-%d"))
-    fscore_wide = labdata.load_fscore_wide(covered, start=start, end=end.strftime("%Y-%m-%d"))
-    factor_raw = labdata.load_factor_panel_raw(covered)
+    # iter2 细粒度按需取数：factor ∪ filter 决定装载哪些面板/列（与回测共用同一推导）
+    try:
+        metrics, notice_fields = factor_signal.collect_data_requirements(metric, filt)
+        panels = labdata.load_financial_union(covered, start, end, metrics, notice_fields)
+    except Exception as e:
+        return {"signal_note": f"数据装载失败: {e}", "dsl_status": "error"}
 
     # 补丁：如果 hfq parquet 尚未覆盖 trading_date（非 B1 股票），用 a_spot.json 最新价补充
     ts_td = pd.Timestamp(trading_date)
@@ -440,8 +443,12 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
             print(f"    [scan] closes patch: 用 a_spot 补充 {trading_date} ({spot_patch.dropna().shape[0]} 只)")
 
     md = MarketData(closes, opens, volumes=volumes, market_closes=market,
-                    pe_ttm_panel=pe_ttm_wide, fscore_panel=fscore_wide,
-                    factor_raw=factor_raw)
+                    pe_ttm_panel=panels.get("pe_ttm_panel"),
+                    fscore_panel=panels.get("fscore_panel"),
+                    fscore_raw=panels.get("fscore_raw"),
+                    factor_raw=panels.get("factor_raw"),
+                    balance_raw=panels.get("balance_raw"),
+                    financials=panels.get("financials"))
 
     # 定位决策日（日期在数据范围内）
     as_of_day = closes.index[-1]
@@ -456,40 +463,24 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
     view = md.as_of(as_of_day)
     universe = covered
 
-    # 对所有股票计算因子值
-    results: list[dict] = []
-    for sym in universe:
-        try:
-            val = _leaf_value({"metric": metric, "args": args}, view, sym, universe)
-        except Exception:
-            continue
-        # 过滤 NaN / Inf / -Inf（三者都导致 JSON 序列化失败）
-        if val is None:
-            continue
-        if isinstance(val, float):
-            import math
-            if math.isnan(val) or math.isinf(val):
-                continue
+    # iter2 共享解析层：因子求值 + filter（含组合节点）+ 排序 + TopN 唯一实现
+    # 单标的异常不再静默：计数并在 derived 附 warning
+    error_count = [0]
 
-        # 应用 filter（如有）
-        if filt:
-            try:
-                from backtest.dsl import evaluate as expr_eval
-                passed = expr_eval(filt, view, sym, universe)
-                if not passed:
-                    continue
-            except Exception:
-                continue
+    def _on_error(sym, exc):
+        error_count[0] += 1
 
-        results.append({"symbol": sym, "value": round(float(val), 4)})
+    leaf = {"metric": metric, "args": args}
+    ranked = factor_signal.rank(view, leaf, universe, top_n, order,
+                                pos_filter=False, filter_expr=filt,
+                                skip_inf=True, on_error=_on_error)
+    results = [{"symbol": s, "value": round(float(v), 4)} for s, v in ranked]
 
     if not results:
         empty_rules = {"fatigue": f"{metric} — 无有效数据", "repair": "", "pairing": ""}
         return {"signal_note": f"{metric} 因子：无有效数据（{len(universe)} 只均无值）", "dsl_status": "executed",
                 "constituents": [], "dsl_rules": empty_rules}
 
-    # 排序选 top N
-    results.sort(key=lambda r: r["value"], reverse=(order == "desc"))
     picks = results[:top_n]
 
     # 名字从 a_spot 市场快照获取
@@ -563,7 +554,10 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
     args_str = ", ".join(f"{k}={v}" for k, v in sorted(args.items())) or "无参"
     filter_str = ""
     if filt:
-        filter_str = f" · 筛选: {filt['metric']} {filt.get('op','?')} {filt.get('value','?')}"
+        if "operator" in filt:
+            filter_str = f" · 组合筛选({filt['operator']}×{len(filt.get('conditions') or [])})"
+        else:
+            filter_str = f" · 筛选: {filt['metric']} {filt.get('op','?')} {filt.get('value','?')}"
     top_sym = picks[0]["symbol"] if picks else "?"
     top_val = picks[0]["value"] if picks else "?"
     note = (f"DSL 已执行 · {pool_label} · {metric}({args_str}){'↑' if order=='desc' else '↓'}{filter_str} · "
@@ -573,7 +567,10 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
     fatigue_text = f"{pool_label} · {metric}({args_str}){'↑' if order=='desc' else '↓'} top{top_n}"
     repair_text = ""
     if filt:
-        repair_text = f"筛选: {filt['metric']} {filt.get('op','?')} {filt.get('value','?')}"
+        if "operator" in filt:
+            repair_text = f"组合筛选: {filt['operator']}×{len(filt.get('conditions') or [])}"
+        else:
+            repair_text = f"筛选: {filt['metric']} {filt.get('op','?')} {filt.get('value','?')}"
     pairing_text = f"调仓频率: {factor.get('rebalance', 'monthly')}"
 
     derived = {"signal_note": note, "constituents": constituents,
@@ -583,6 +580,8 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
                    "repair": repair_text,
                    "pairing": pairing_text,
                }}
+    if error_count[0]:
+        derived["warning"] = f"{error_count[0]} 只股票求值/过滤异常被跳过（静默降级已消除）"
     if change_pct is not None:
         derived["change_pct"] = change_pct
     return derived

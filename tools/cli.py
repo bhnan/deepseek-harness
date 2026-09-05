@@ -103,7 +103,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--order", choices=["desc", "asc"], default="desc", help="desc=动量 asc=反转")
     sp.add_argument("--universe", default="b1", help="b1 或逗号分隔代码")
     sp.add_argument("--pos-filter", action="store_true", help="只持因子值>0")
-    sp.add_argument("--filter", help="可选 DSL 布尔筛选 JSON")
+    sp.add_argument("--filter", help='可选 DSL 布尔筛选 JSON（叶子或 {operator:AND/OR/NOT, conditions:[...]} 组合）')
+    sp.add_argument("--required-fields", help='显式数据需求声明 JSON 数组（缺省自动按 factor∪filter 推导）')
     sp.add_argument("--start", help="回测区间起点 YYYY-MM-DD")
     sp.add_argument("--end", help="回测区间终点 YYYY-MM-DD")
     sp.add_argument("--in-sample-end", help="样本内外分段截止 YYYY-MM-DD")
@@ -232,7 +233,8 @@ def dispatch(args) -> dict:
             universe=args.universe, pos_filter=args.pos_filter,
             filter_expr=args.filter, start=args.start, end=args.end,
             in_sample_end=args.in_sample_end, benchmark=args.benchmark,
-            save=args.save, experiment_id=args.experiment_id)
+            save=args.save, experiment_id=args.experiment_id,
+            required_fields=args.required_fields)
     if args.cmd == "lab-sync":
         from tools.lab_sync import build_parser as lab_sync_parser, dispatch_cmd
 

@@ -18,8 +18,9 @@ from . import labdata, stats
 from .dates import latest
 from .normalize import to_symbol
 from backtest.data import MarketData
-from backtest.dsl import DSLValidationError, evaluate, factor_value
+from backtest.dsl import DSLValidationError, validate
 from backtest.engine import BacktestEngine
+from backtest import factor_signal
 
 REBALANCE = ("daily", "weekly", "monthly")
 ORDERS = ("desc", "asc")
@@ -42,19 +43,13 @@ def _rebalance_days(days: pd.DatetimeIndex, rebalance: str) -> set:
 
 def _pick(view, factor: dict, symbols: list[str], top_n: int, order: str,
           pos_filter: bool, filter_expr: dict | None) -> list[str]:
-    """因子值全池求值 → 过滤 → 排序 → TopN。NaN 不入池。"""
-    values: dict[str, float] = {}
-    for s in symbols:
-        v = factor_value(factor, view, s, symbols)
-        if v != v:  # NaN
-            continue
-        if pos_filter and v <= 0:
-            continue
-        if filter_expr is not None and not evaluate(filter_expr, view, s, symbols):
-            continue
-        values[s] = v
-    ranked = sorted(values.items(), key=lambda kv: kv[1], reverse=(order == "desc"))
-    return [s for s, _ in ranked[:top_n]]
+    """因子值全池求值 → 过滤 → 排序 → TopN。NaN 不入池。
+
+    iter2：实现迁移至 backtest/factor_signal.py（回测与每日扫描唯一共享实现），
+    此处保留薄包装以兼容历史调用方。
+    """
+    return factor_signal.pick(view, factor, symbols, top_n, order,
+                              pos_filter, filter_expr)
 
 
 def _save(payload: dict, result, experiment_id: str) -> dict:
@@ -135,12 +130,14 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
     if len(days) < 3:
         raise DataError(f"period_no_data: {start}~{end} 仅 {len(days)} 个交易日")
     reb_days = _rebalance_days(days, rebalance)
-    state = {"target": []}
+    state = {"target": [], "empty_days": []}
 
     def strategy(view, day):
         if day in reb_days:
             state["target"] = _pick(view, factor, covered, top_n, order,
                                     pos_filter, filter_expr)
+            if filter_expr is not None and not state["target"]:
+                state["empty_days"].append(str(day.date()))
         return state["target"]
 
     engine = BacktestEngine(data)
@@ -151,6 +148,11 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
     bench_full = mkt[(mkt.index >= days[0]) & (mkt.index <= days[-1])].iloc[:, 0]
     bench = bench_full / bench_full.iloc[0]
     summary = stats.summarize(result.equity, bench, in_sample_end)
+    warnings: list[str] = []
+    if state["empty_days"]:
+        n = len(state["empty_days"])
+        shown = ", ".join(state["empty_days"][:5]) + ("..." if n > 5 else "")
+        warnings.append(f"filter 空集: {n} 个调仓日无股票通过（{shown}）；结果可能无意义，请核对 filter 与数据声明")
     payload = {
         "factor": factor, "rebalance": rebalance, "top_n": top_n, "order": order,
         "pos_filter": pos_filter, "filter": filter_expr,
@@ -161,6 +163,7 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
         "metrics": summary,
         "guardrails": result.guardrails,
         "latest_holdings": state["target"],
+        "warnings": warnings,
     }
     return payload, result
 
@@ -169,13 +172,16 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
                  universe: str = "b1", pos_filter: bool = False, filter_expr=None,
                  start: str | None = None, end: str | None = None,
                  in_sample_end: str | None = None, benchmark: str = "sh000905",
-                 save: bool = False, experiment_id: str = "adhoc") -> dict:
+                 save: bool = False, experiment_id: str = "adhoc",
+                 required_fields=None) -> dict:
     """T1 因子模板回测主入口（装载真实数据 → 模板核心 → 可选落盘）。"""
     # ---- 入参规范化 ----
     try:
         factor = json.loads(factor) if isinstance(factor, str) else factor
         if filter_expr is not None and isinstance(filter_expr, str):
             filter_expr = json.loads(filter_expr)
+        if required_fields is not None and isinstance(required_fields, str):
+            required_fields = json.loads(required_fields)
     except json.JSONDecodeError as e:
         raise ParamError(f"bad_json: {e}") from e
     if not isinstance(factor, dict) or "operator" in factor or "metric" not in factor:
@@ -186,6 +192,11 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
         raise ParamError(f"bad_order: {order}")
     if top_n is None or top_n <= 0:
         raise ParamError("top_n 必须为正整数")
+    if filter_expr is not None:
+        try:
+            validate(filter_expr)
+        except DSLValidationError as e:
+            raise ParamError(f"bad_filter: {e}") from e
     # ---- 股票池 ----
     if universe == "b1":
         symbols = labdata.b1_pool()
@@ -203,20 +214,20 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
     # ---- 装载 + 核心 ----
     closes, opens, volumes, covered = labdata.load_universe(symbols, start, end)
     market = labdata.load_market_closes(benchmark)
-    financials = labdata.load_factor_panel()
-    pe_ttm_wide = labdata.load_pe_ttm_wide(covered, start, end)
-    fscore_wide = labdata.load_fscore_wide(covered, start, end)
-    # 加载原始财务数据（用于 roa/market_cap/asset_growth）
-    fscore_raw = labdata.load_fscore_raw(covered) if any(m in factor.get("metric","") for m in ["roa","asset_growth","market_cap"]) else None
-    factor_raw = labdata.load_factor_panel_raw(covered) if "market_cap" in factor.get("metric","") else None
-    balance_raw = labdata.load_balance_raw(covered) if "asset_growth" in factor.get("metric","") else None
-    data = MarketData(closes, opens, financials=financials,
-                      volumes=volumes, market_closes=market,
-                      pe_ttm_panel=pe_ttm_wide,
-                      fscore_panel=fscore_wide,
-                      fscore_raw=fscore_raw,
-                      factor_raw=factor_raw,
-                      balance_raw=balance_raw)
+    # iter2 细粒度按需取数：factor ∪ filter ∪ required_fields 决定装载哪些面板/列
+    metrics, notice_fields = factor_signal.collect_data_requirements(
+        factor.get("metric", ""), filter_expr)
+    if required_fields:
+        if isinstance(required_fields, list):
+            metrics |= set(required_fields)
+    panels = labdata.load_financial_union(covered, start, end, metrics, notice_fields)
+    data = MarketData(closes, opens, volumes=volumes, market_closes=market,
+                      pe_ttm_panel=panels.get("pe_ttm_panel"),
+                      fscore_panel=panels.get("fscore_panel"),
+                      fscore_raw=panels.get("fscore_raw"),
+                      factor_raw=panels.get("factor_raw"),
+                      balance_raw=panels.get("balance_raw"),
+                      financials=panels.get("financials"))
     payload, result = _run_template(data, covered, start, end, factor, rebalance,
                                     top_n, order, pos_filter, filter_expr,
                                     benchmark, in_sample_end)

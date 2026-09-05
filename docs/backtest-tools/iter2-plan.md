@@ -13,16 +13,21 @@
 
 ## 1. 实施阶段与文件清单
 
-### P0 — 共享解析层 + 细粒度按需取数（正确性核心）
+### P0 — 共享解析层 + 细粒度按需取数（正确性核心）✅ 已完成
+
+> **P0 门禁证据（2026-09-04）**：
+> - 新增 `tests/test_factor_signal_shared.py` 19 例 + `tests/test_labdata_column_pruning.py` 6 例全过；合计 25 例。
+> - idea_030 五组回归（2020-01-02~2026-08-28, monthly, b1, sh000905）：G1 market_cap asc×20 0.851789370418949、G2 +fscore≥4 0.8331662391097256、G3 +fscore≥6 0.6974732994442598、G4 +pe_ttm>0 0.7979682253880251 —— 四组与存档 eval **逐位一致（±1e-6 达标）**；G5 pe_ttm asc×10 + market_cap<50 由旧空集/静默（annual=0）变为 annual 0.5574 且空集调仓日（22 个）显式 warning —— **根因修复生效**。
+> - 全量 `unittest discover` 170 例（145 旧 + 25 新）OK。
+> - 耗时确认：单组全池年回测 ~290-315s（market_cap 视图全表过滤为既有行为，A/B 对照旧代码同参 91.4s/2025-01 起区间，非 P0 引入；数值与旧代码零差异）。
 
 | 文件 | 变更 |
 |---|---|
-| `backtest/factor_signal.py`（**新建**） | ①`collect_required(metric: str, filter_expr: dict|None) -> set[str]`：递归遍历 filter 组合树收集叶子 metric + factor.metric；②`pick(view, factor, symbols, top_n, order, pos_filter, filter_expr) -> list[str]`：从 `tools/backtest_factor.py` 的 `_pick` 迁移（求值→过滤→排序→TopN，NaN 不入池），返回成员清单**与调仓日数据快照**（供输出丰富化）；③空集判别点：返回 (empty: bool, picks)，由调用方决定 warning/fail-fast |
-| `tools/labdata.py` | ①新增 `PANEL_REQUIREMENTS` 常量表（§3 映射表，供装载器与 lineage --check 共用）；②`load_factor_panel(use_all, columns=None)`、`load_factor_panel_raw(symbols, columns=None)`、`load_fscore_raw(symbols, columns=None)` 增加列裁剪参数；③新增 `load_financial_union(symbols, start, end, metrics) -> dict`：按并集单次读面板（factor 面板一次、fscore 面板一次、balance 按需） |
-| `tools/backtest_factor.py` | ①`run_backtest` 装载段重写：`collect_required(factor.metric, filter_expr)` ∪ 显式 `required_fields` → `load_financial_union` 一次装载，`financials=` 与 `factor_raw=` 喂同一份裁剪后数据；②入口 `validate(filter_expr)` 放行组合节点（组合树递归校验），非法 → ParamError；③面板文件整体缺失 → fail-fast `panel_missing`；④空集 → payload.warnings 醒目条目；⑤新增入参 `required_fields` |
-| `pipeline/collect_signals.py` | `run_stock_factor_scan` 改调 `factor_signal.pick`（复用同一实现）；filter 求值异常由静默 continue 改为跳过+计数，计数>0 时 derived 附 `warning`；空集保留现有显式 note |
-
-**验证门禁（P0）**：`tests/test_factor_signal_shared.py`（两侧同决策日选股一致）+ `tests/test_labdata_column_pruning.py`（裁剪等价性）+ idea_030 五组回归（第 5 组非空集、其余四组 ±1e-6）+ 145 全量。
+| `backtest/factor_signal.py`（**新建**） | ①`collect_required` + `collect_data_requirements(metric, filter_expr) -> (metrics, notice_fields)`：递归遍历 filter 组合树收集叶子 metric + notice_date 的 args.field；②`rank`/`pick`：从 `tools/backtest_factor.py` 的 `_pick` 迁移（求值→过滤→排序→TopN，NaN 不入池；`skip_inf` 扫描侧 JSON 安全；`on_error` 单标的异常可计数可上抛） |
+| `tools/labdata.py` | ①新增 `PANEL_REQUIREMENTS` 常量表（§3 映射表，供装载器与 lineage --check 共用）；②`load_factor_panel_raw(symbols, columns=None)`、`load_fscore_raw(symbols, columns=None)` 增加列裁剪参数；③新增 `load_financial_union(symbols, start, end, metrics, notice_fields) -> dict`：按并集单次读面板（factor 面板一次、fscore 面板一次、balance/宽表按需），面板整体缺失 → `DataError(panel_missing)` fail-fast |
+| `tools/backtest_factor.py` | ①`run_backtest` 装载段重写：`collect_data_requirements(factor, filter_expr)` ∪ 显式 `required_fields` → `load_financial_union` 一次装载；②入口 `validate(filter_expr)` 放行组合节点（组合树递归校验），非法 → ParamError；③空集 → payload.warnings 醒目条目（`filter 空集: N 个调仓日…`）；④新增入参 `required_fields`；⑤`_pick` 保留为 `factor_signal.pick` 薄包装（兼容历史调用方） |
+| `pipeline/collect_signals.py` | `run_stock_factor_scan` 改调 `factor_signal.rank`（复用同一实现）+ `load_financial_union`；filter 求值异常由静默 continue 改为跳过+计数，计数>0 时 derived 附 `warning`；note/`dsl_rules` 兼容组合 filter 形态；空集保留现有显式 note |
+| `tools/cli.py` | `backtest-factor` 新增 `--required-fields`；`--filter` help 注明支持组合节点 |
 
 ### P1 — filter 组合放行 + 输出丰富化（全部落 run JSON）
 

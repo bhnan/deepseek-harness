@@ -15,6 +15,34 @@ STOCK_DAILY = DATA_ROOT / "stock" / "daily"
 INDEX_DAILY = DATA_ROOT / "market" / "index_daily.parquet"
 FACTOR_PANEL_B1 = DATA_ROOT / "pit_financial" / "factor_panel_b1.parquet"
 FACTOR_PANEL_ALL = DATA_ROOT / "pit_financial" / "factor_panel_all.parquet"
+FSCORE_PANEL_ALL = DATA_ROOT / "pit_financial" / "fscore_panel_all.parquet"
+FSCORE_PANEL_B1 = DATA_ROOT / "pit_financial" / "fscore_panel_b1.parquet"
+BALANCE_RAW_DIR = DATA_ROOT / "pit_financial" / "raw_balance_sheets"
+
+# metric → (面板类别, 该面板下被引用到的数据列)。
+# 细粒度按需取数的唯一映射表（iter2-spec §3）：装载器与 lineage --check 共用，
+# 杜绝"第 N 套 metric 来源知识"。notice_date 特殊（字段列见 load_financial_union）。
+PANEL_REQUIREMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "pe_ttm":       ("factor_panel", ("pe_ttm",)),
+    "pb":           ("factor_panel", ("pb",)),
+    "market_cap":   ("factor_panel", ("market_cap_yi",)),
+    "fscore":       ("fscore_panel", ("fscore",)),
+    "roa":          ("fscore_panel", ("roa",)),
+    "gross_margin": ("fscore_panel", ("gross_margin",)),
+    "leverage":     ("fscore_panel", ("leverage",)),
+    "asset_growth": ("balance_panel", ()),
+}
+
+
+def _panel_file_exists(kind: str) -> bool:
+    """某面板类别的数据文件是否存在（fail-fast 用）。"""
+    if kind == "factor_panel":
+        return FACTOR_PANEL_ALL.exists() or FACTOR_PANEL_B1.exists()
+    if kind == "fscore_panel":
+        return FSCORE_PANEL_ALL.exists() or FSCORE_PANEL_B1.exists()
+    if kind == "balance_panel":
+        return BALANCE_RAW_DIR.is_dir()
+    return False
 
 
 def all_pool() -> list[str]:
@@ -239,12 +267,44 @@ def load_fscore_raw(symbols: list[str]) -> pd.DataFrame | None:
     return df
 
 
-def load_factor_panel_raw(symbols: list[str]) -> pd.DataFrame | None:
-    """加载原始 factor panel 数据（含 market_cap_yi/pb/pe_ttm），用于 market_cap metric。"""
+def load_fscore_raw(symbols: list[str], columns: list[str] | None = None) -> pd.DataFrame | None:
+    """加载原始 fscore panel 数据（含 roa/gross_margin/leverage），用于 roa metric。
+
+    columns=None 时读全列（向后兼容）；指定时列裁剪（iter2 时间换空间）。
+    """
+    p = DATA_ROOT / "pit_financial" / "fscore_panel_all.parquet"
+    if not p.exists():
+        return None
+    df = pd.read_parquet(p) if columns is None else pd.read_parquet(p, columns=columns)
+    if df.empty:
+        return None
+    def _add_prefix(code: str) -> str:
+        if code.startswith(("sh", "sz", "bj")):
+            return code
+        if code.startswith("6") or code.startswith("9"):
+            return f"sh{code}"
+        if code.startswith(("4", "8")):
+            return f"bj{code}"
+        return f"sz{code}"
+    df["symbol"] = df["symbol"].astype(str).apply(_add_prefix)
+    df = df[df["symbol"].isin(symbols)].copy()
+    if df.empty:
+        return None
+    df["notice_date"] = pd.to_datetime(df["notice_date"])
+    if "report_period" in df.columns:
+        df["report_period"] = pd.to_datetime(df["report_period"])
+    return df
+
+
+def load_factor_panel_raw(symbols: list[str], columns: list[str] | None = None) -> pd.DataFrame | None:
+    """加载原始 factor panel 数据（含 market_cap_yi/pb/pe_ttm），用于 market_cap metric。
+
+    columns=None 时读全列（向后兼容）；指定时列裁剪（iter2 时间换空间）。
+    """
     p = DATA_ROOT / "pit_financial" / "factor_panel_all.parquet"
     if not p.exists():
         return None
-    df = pd.read_parquet(p)
+    df = pd.read_parquet(p) if columns is None else pd.read_parquet(p, columns=columns)
     if df.empty:
         return None
     # 标准化前缀：纯数字 → sh/sz/bj
@@ -262,6 +322,83 @@ def load_factor_panel_raw(symbols: list[str]) -> pd.DataFrame | None:
         return None
     df["notice_date"] = pd.to_datetime(df["notice_date"])
     return df
+
+
+def load_financial_union(symbols: list[str], start: str | None, end: str | None,
+                         metrics: set[str], notice_fields: set[str] | None = None) -> dict:
+    """按 metric 并集装载财务/估值面板（iter2 细粒度按需取数）。
+
+    装载决策 = factor.metric ∪ filter 叶子 metric（∪ 显式 required_fields）。
+    同一 parquet 只读一次、按需列裁剪；面板整体缺失（未采集/文件不存在）→ 抛 DataError
+    （fail-fast：不让"没取到数据"伪装成"取到了但没人通过"）。
+
+    返回 dict，键尽可能对齐 MarketData 构造参数：
+      financials    —— factor 面板（含提要求的列），视图中 view.financials / notice_date 用
+      factor_raw    —— factor 面板（market_cap 列），view.market_cap 用
+      fscore_raw    —— fscore 面板（roa 等列），view.roa 用
+      balance_raw   —— 资产负债表（asset_growth 用）
+      pe_ttm_panel  —— 宽表快速通道（pe_ttm 用）
+      fscore_panel  —— 宽表快速通道（fscore 用）
+    """
+    m = set(metrics or [])
+    notice_fields = set(notice_fields or [])
+    # 先做 fail-fast：任何被引用 metric 需要的面板文件整体缺失
+    kinds = set()
+    for metric in m:
+        req = PANEL_REQUIREMENTS.get(metric)
+        if req:
+            kinds.add(req[0])
+    for field in notice_fields:
+        req = PANEL_REQUIREMENTS.get(field)
+        if req:
+            kinds.add(req[0])
+    missing = sorted(k for k in kinds if not _panel_file_exists(k))
+    if missing:
+        raise DataError(f"panel_missing: {'/'.join(missing)} 面板文件不存在（被引用的 metric 需要）")
+
+    out: dict = {}
+    # factor 面板：读一次，列 = 需要的列并集；同源喂 financials 与 factor_raw
+    factor_cols: set[str] = set()
+    for metric in ("pe_ttm", "pb", "market_cap"):
+        if metric in m:
+            factor_cols.update(PANEL_REQUIREMENTS[metric][1])
+    for f in notice_fields:
+        req = PANEL_REQUIREMENTS.get(f)
+        if req and req[0] == "factor_panel":
+            factor_cols.update(req[1])
+    if factor_cols:
+        cols = ["symbol", "notice_date"] + sorted(factor_cols)
+        df = load_factor_panel_raw(symbols, columns=cols)
+        if df is not None:
+            out["financials"] = df
+            if "market_cap_yi" in factor_cols:
+                out["factor_raw"] = df
+    # fscore 面板：读一次，列 = roa 等并集
+    fscore_cols: set[str] = set()
+    for metric in ("fscore", "roa", "gross_margin", "leverage"):
+        if metric in m:
+            fscore_cols.update(PANEL_REQUIREMENTS[metric][1])
+    for f in notice_fields:
+        req = PANEL_REQUIREMENTS.get(f)
+        if req and req[0] == "fscore_panel":
+            fscore_cols.update(req[1])
+    if fscore_cols:
+        cols = ["symbol", "notice_date"] + sorted(fscore_cols)
+        df = load_fscore_raw(symbols, columns=cols)
+        if df is not None:
+            out["fscore_raw"] = df
+    # balance 面板（asset_growth）
+    if "asset_growth" in m:
+        out["balance_raw"] = load_balance_raw(symbols)
+    # 宽表快速通道（view.pe_ttm / view.fscore 用）
+    if "pe_ttm" in m:
+        out["pe_ttm_panel"] = load_pe_ttm_wide(symbols, start, end)
+    if "fscore" in m:
+        out["fscore_panel"] = load_fscore_wide(symbols, start, end)
+    balance_path = DATA_ROOT / "pit_financial" / "raw_balance_sheets"
+    if "asset_growth" in m and out.get("balance_raw") is None and not balance_path.is_dir():
+        raise DataError("panel_missing: raw_balance_sheets 目录不存在（asset_growth metric 需要）")
+    return out
 
 
 def load_balance_raw(symbols: list[str]) -> pd.DataFrame | None:
