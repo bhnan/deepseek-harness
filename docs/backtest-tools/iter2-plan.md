@@ -78,6 +78,7 @@
 > - **需求六补全**：`create_from_strategy` 组合创建后反向更新 idea.linked_strategies（`_link_strategy_to_idea`，strategy.json 为唯一事实来源）；`tests/test_portfolio_binding.py` 5 例全过（追加/更新/缺失 strategy/缺失 idea/无 idea_id）。
 > - 全量 209 例（204 + 5）OK。
 > - **现存使用面审计（2026-09-05）**：① 工具 schema 类型由 string 修正为 number（入 NORMAL_NUMBER_KEYS）；②backtest-factor 工具 timeout 180s→420s（实测 market_cap 类因子全池 ~300s，180s 会误杀现存用法）；③22 个子命令 parser 冒烟 22/22 OK；④改动 labdata 函数消费面仅回测/扫描自身；⑤signals derived 新 warning 字段经 zod passthrough 实测不触发看板降级；⑥旧 13 参数零回退。以上插件改动随 DSH 重启生效。
+> - **工具缺口补全（2026-09-05）**：需求六关联检索（lineage）此前仅 CLI，未注册 DSH 工具（intent 明文"CLI/工具侧先就绪"）→ 插件新增 `trading_lineage`（idea/strategy/check 三参数，check 入 BOOL_KEYS），fake-ctx 重放 23 工具注册成功、CLI 冒烟通过。iter2 全部改动面的工具暴露至此完整。
 
 | 变更 |
 |---|
