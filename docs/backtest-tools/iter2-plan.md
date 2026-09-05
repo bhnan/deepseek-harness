@@ -1,0 +1,115 @@
+# Plan — 回测工具迭代 2（iter2）实现计划
+
+> **Build 阶段产物 v0.1（评审稿）**。输入：`docs/backtest-tools/iter2-intent.md`（已确认）、`docs/backtest-tools/iter2-spec.md`（已确认 `2960345`）。
+> 本计划批准前**不写实现代码**；批准后按 P0→P5 顺序实施，每阶段独立可验证。
+
+## 0. 前置发现（读码核实，修正了 spec 中的一处判断）
+
+1. **根因更精确**：`run_backtest` 目前**无条件** `financials = load_factor_panel()`（全量 484 万行，含 pe_ttm/pb/market_cap_yi 三列），即 market_cap 数据**本就在内存里**；但 `view.market_cap()` 只读 `self._factor_raw`，而 `factor_raw` 仅当 factor.metric == market_cap 才加载 → 空集 bug 的根源是**视图通道没接上已加载的数据**，不是数据没加载。
+   - **修复策略随之简化**：factor 面板**只读一次**（`columns=` 裁剪为 symbol/notice_date + 并集所需列），同时喂给 `financials=` 与 `factor_raw=` 两个视图通道；fscore 面板同理（fscore_wide 与 fscore_raw 现分两次读同一 parquet，合并为一次+裁剪）。
+2. **filter 组合节点求值已天然可用**：`backtest/dsl.py` 的 `validate`/`evaluate` 已支持 `{operator:AND/OR/NOT, conditions:[...]}`（递归），单叶与组合共用同一入口。P1 不需要改 DSL 求值器，只需：装载并集收集（递归遍历组合树叶子）、入口参数校验放行、schema/工具描述同步。
+3. **run JSON schema 是硬约束**：`schemas/lifecycle/backtest_run.json` 根部 `additionalProperties: false`（行 55）——新增 output 字段**必须同步扩展 schema**，否则落盘被拒。
+4. **换手/成本无现成通道**：`TradeRecord` 只有 date/symbol/side/price/reason，**无数量**；成本估算不能从 trades 反推成交金额 → 计划采用"目标组合逐调仓日差值 × 当日开盘价"估算（明确标注为估算口径），或仅输出换手率（目标差集占比）。
+
+## 1. 实施阶段与文件清单
+
+### P0 — 共享解析层 + 细粒度按需取数（正确性核心）
+
+| 文件 | 变更 |
+|---|---|
+| `backtest/factor_signal.py`（**新建**） | ①`collect_required(metric: str, filter_expr: dict|None) -> set[str]`：递归遍历 filter 组合树收集叶子 metric + factor.metric；②`pick(view, factor, symbols, top_n, order, pos_filter, filter_expr) -> list[str]`：从 `tools/backtest_factor.py` 的 `_pick` 迁移（求值→过滤→排序→TopN，NaN 不入池），返回成员清单**与调仓日数据快照**（供输出丰富化）；③空集判别点：返回 (empty: bool, picks)，由调用方决定 warning/fail-fast |
+| `tools/labdata.py` | ①新增 `PANEL_REQUIREMENTS` 常量表（§3 映射表，供装载器与 lineage --check 共用）；②`load_factor_panel(use_all, columns=None)`、`load_factor_panel_raw(symbols, columns=None)`、`load_fscore_raw(symbols, columns=None)` 增加列裁剪参数；③新增 `load_financial_union(symbols, start, end, metrics) -> dict`：按并集单次读面板（factor 面板一次、fscore 面板一次、balance 按需） |
+| `tools/backtest_factor.py` | ①`run_backtest` 装载段重写：`collect_required(factor.metric, filter_expr)` ∪ 显式 `required_fields` → `load_financial_union` 一次装载，`financials=` 与 `factor_raw=` 喂同一份裁剪后数据；②入口 `validate(filter_expr)` 放行组合节点（组合树递归校验），非法 → ParamError；③面板文件整体缺失 → fail-fast `panel_missing`；④空集 → payload.warnings 醒目条目；⑤新增入参 `required_fields` |
+| `pipeline/collect_signals.py` | `run_stock_factor_scan` 改调 `factor_signal.pick`（复用同一实现）；filter 求值异常由静默 continue 改为跳过+计数，计数>0 时 derived 附 `warning`；空集保留现有显式 note |
+
+**验证门禁（P0）**：`tests/test_factor_signal_shared.py`（两侧同决策日选股一致）+ `tests/test_labdata_column_pruning.py`（裁剪等价性）+ idea_030 五组回归（第 5 组非空集、其余四组 ±1e-6）+ 145 全量。
+
+### P1 — filter 组合放行 + 输出丰富化（全部落 run JSON）
+
+| 文件 | 变更 |
+|---|---|
+| `schemas/lifecycle/backtest_run.json` | 根部 `additionalProperties: false` 追加可选字段：`holdings_history`/`monthly_returns`/`quantile_groups`/`turnover`/`diagnostics`/`timings`/`warnings`（结构见 spec §6） |
+| `tools/backtest_factor.py` | `_run_template` 扩展：①`holdings_history`：每次调仓记录目标清单与权重（来自 factor_signal.pick 的快照）；②`monthly_returns`：从 `result.equity` 与 bench 对齐月末点；③`quantile_groups`：在调仓日基于 factor 值分位（默认 Q10，可参数化），每个分位组等权跑引擎（10 次调用，数据已装载，预计增加 ~10s）；④`turnover`：目标差集占比（单边换手率）+ 成本估算（差值×开盘价×费率，标注估算口径）；⑤`timings`：装载/因子/回测三段耗时；⑥`warnings` 汇总；⑦新增入参 `quantiles` |
+| `tools/cli.py` | `backtest-factor` 子命令同步新参数（`--required-fields`、`--quantiles`、`--diagnostics`、`--industry-neutral`、`--ic-horizons`） |
+| `backtest/dsl.py` | **不改**（已验证天然支持组合） |
+
+**验证门禁（P1）**：`tests/test_backtest_warnings.py`（真空集 warning、panel_missing fail-fast）+ `tests/test_dsl_composite_filter.py`（AND/OR/NOT 嵌套、单叶兼容、非法拒绝）+ run JSON 落盘 schema 校验通过 + 旧 run 仍可读。
+
+### P2 — 因子诊断内置
+
+| 文件 | 变更 |
+|---|---|
+| `backtest/factor_signal.py` 或 `tools/diagnostics.py`（视依赖就近） | ①`rank_ic(view, factor, symbols, horizons=[1,5,20])`：每期因子值与下期收益 Spearman 相关 → {mean, std, ir, pos_ratio}，样本不足提示；②`factor_corr(factor, ref_factors=[return20, volatility20, market_cap, pe_ttm])`：横截面 Spearman 相关矩阵；③`industry_rank` / `industry_neutral`（申万一级，`data/sector/components/*.json`，NA 行业入组计数） |
+| `tools/backtest_factor.py` | 入参 `--diagnostics`（布尔，默认 false）、`--industry-neutral`（none/industry_rank/industry_neutral）、`--ic-horizons`；输出并入 payload.diagnostics |
+| `tools/labdata.py` | 新增 `industry_mapping(symbols) -> dict`（从 components 构建 symbol→行业名，含 NA 计数） |
+
+**验证门禁（P2）**：诊断输出结构冒烟（自构造小池 rank-IC 符号与直觉一致、相关矩阵可输出、两种中性化跑通、NA 组计数）。
+
+### P3 — lineage 扩展（tools/lineage.py）
+
+| 变更 |
+|---|
+| ①`--strategy <id>` 横向检索：该策略的 idea/signal/composition 绑定 + 两侧表现（signal.performance_curve 尾部、composition.nav_history 尾部 + status）；②每条链路附近期表现：读 `data/signals/<最近数据日>/signals.json` derived.performance_curve 尾部（缺省 10 点）；③`--check` 新增 `declared_vs_referenced`（factor/filter 引用 ⊆ required_fields/required_data，用 PANEL_REQUIREMENTS 校验）与 `declared_known`（值域检查） |
+
+**验证门禁（P3）**：`tests/test_lineage_performance.py`（--strategy 输出含表现、--check 检出声明缺失）+ 现网 `--check` ok 保持。
+
+### P4 — 工具注册表同步（`~/.dsh/plugins/trading-tools/lib/index.js`，工作区外）
+
+| 变更 |
+|---|
+| `trading_backtest_factor`：`filter` 描述改"支持 AND/OR/NOT 组合"；新增参数 required_fields/diagnostics/industry_neutral/quantiles/ic_horizons；description 补空集 warning 与 run JSON 落盘说明；`trading_lab_sync`：data 示例补充 required_fields 与丰富输出字段 |
+
+**验证门禁（P4）**：node 模块加载 + 参数表冒烟；文件改动走 danger-full-access 审批。
+
+### P5 — 看板 UI（`~/.dsh/plugins/trading-dashboard/`，工作区外）
+
+| 页 | 变更（纯前端加法，按 AGENTS.md §2.4/2.5/2.7） |
+|---|---|
+| 实验室 | 假设详情「策略版本」区旁加「关联组合」标识（strategy.composition_id → 组合名/状态） |
+| 信号 | 策略卡加绑定徽标（idea_id/signal_id）+「组合」入口 |
+| 组合 | 模拟盘卡加「所属策略」标签 + 信号近期表现小字 |
+| 构建 | `node build.mjs` 重建客户端，刷新/热更新验证 |
+
+**验证门禁（P5）**：看板三页目检；数据源全走既有只读接口，schema 校验不降级。改动走 danger-full-access 审批；若 DSH 重启才生效则安排重启窗口。
+
+## 2. 测试计划汇总（新增 5 组单测 + 回归）
+
+| 测试 | 内容 |
+|---|---|
+| `tests/test_dsl_composite_filter.py` | AND/OR/NOT/嵌套求值、单叶兼容、非法组合拒绝 |
+| `tests/test_labdata_column_pruning.py` | PANEL_REQUIREMENTS 表结构、columns 裁剪与原全量同输入同结果 |
+| `tests/test_factor_signal_shared.py` | 回测与扫描两侧同决策日选股一致 |
+| `tests/test_backtest_warnings.py` | 真空集 warning、panel_missing fail-fast、声明缺失提示 |
+| `tests/test_lineage_performance.py` | --strategy 输出含 performance_curve/nav_history 尾部；--check 声明覆盖性 |
+| 回归基准 | idea_030 正交性五组（第 5 组非空集、其余四组 ±1e-6）；145 全量 unittest 全绿 |
+
+## 3. 风险点与缓解
+
+| 风险 | 缓解 |
+|---|---|
+| **视图通道合并（financials/factor_raw 同源）影响既有 metric 行为** | 回归基准四组 ±1e-6 强校验；`tests/test_backtest_known_answers.py` 已覆盖 pe_ttm/fscore 类 metric |
+| **collect_signals 行为变化破坏当日快照** | 改后重生成 `data/signals/<今日>/signals.json` 并与改前比对 constituents；dsl_status/warning 语义兼容前端 zod（passthrough 已核实） |
+| **run JSON schema additionalProperties:false 拒新字段** | schema 与代码同批改、同批验证（落盘 save=true 冒烟） |
+| **分位组 10 次引擎运行增加耗时** | 数据单次装载、引擎调用可复用视图；timings 落盘可观测；超时上限 180s 内（工具 timeout 已 180s，CLI 420s） |
+| **两侧一致性回归难定位** | 共享 pick 后保留单测固定同决策日样本 |
+| **行业映射覆盖不全（B1 含北交所）** | NA 组计数输出，不中断；spec §11 已定义 |
+| **web 插件外部工作区 + 需要重建** | 两次 danger-full-access 审批（P4/P5）；构建与验证步骤在计划内明示 |
+
+## 4. 交付物与顺序
+
+1. 本计划批准 → P0 实施（共享层 + 装载修复）→ 门禁验证 → 提交
+2. P1（组合放行 + 输出丰富化 + schema）→ 门禁 → 提交
+3. P2（诊断）→ 门禁 → 提交
+4. P3（lineage 扩展）→ 门禁 → 提交
+5. P4（工具注册表同步）→ 审批 → 验证 → 提交
+6. P5（看板 UI）→ 审批 → 重建 → 目检
+7. 文档同步（BACKTESTING.md / COMMANDS.md / TOOL_CATALOG.md）+ 最终全量回归
+
+## 5. 待确认
+
+| 项 | 建议 |
+|---|---|
+| 分位组实现用 10 次引擎跑（各分位组独立等权组合，护栏全覆盖，+~10s） | ✅ 建议采用 |
+| 换手/成本口径：换手率用目标差集占比；成本用差值×开盘价×费率**估算**（引擎无成交数量记录） | ✅ 建议采用，输出标注"估算" |
+| `--diagnostics` 默认 false（不改变日常回测耗时），显式开启 | ✅ 建议采用 |
+| 看板 UI 需要 DSH 重启窗口才生效时，安排在最后统一验证 | 到时通知你定窗口 |
