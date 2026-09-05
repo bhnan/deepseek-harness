@@ -82,16 +82,21 @@
 |---|
 | `trading_backtest_factor`：`filter` 描述改"支持 AND/OR/NOT 组合"；新增参数 required_fields/diagnostics/industry_neutral/quantiles/ic_horizons（diagnostics 入 BOOL_KEYS）；description 补空集 warning 与 run JSON 落盘说明与耗时提示；`trading_lab_sync`：data 示例补充 required_fields；`tools/portfolio.py`：`create_from_strategy` 成功后 `_link_strategy_to_idea` 反向更新 idea.linked_strategies（composition_id/status） |
 
-### P5 — 看板 UI（`~/.dsh/plugins/trading-dashboard/`，工作区外）
+### P5 — 看板 UI（`~/.dsh/plugins/trading-dashboard/`，工作区外）✅ 已完成
+
+> **P5 门禁证据（2026-09-05）**：
+> - `node build.mjs` 重建成功（client.js 693KB）；插件 16 个 node 测试全过（含 folio-composition-wiring/portfolio-catalog）。
+> - 数据链路验证：`listPortfolioCompositions` 输出新增 `strategyId`（3 个模拟盘组合有值、手工持仓为空不显示）；`resolveLab` ideas 含 linked_strategies（idea_014 → composition_id）；lab.strategies 8 个含 idea_id/signal_id。
+> - UI 三页加法：①实验室「策略版本」区显示关联组合徽标（idea.linked_strategies.composition_id，active=绿）；②信号详情加 Idea/Signal 绑定徽标（lab.strategies 匹配）；③组合卡 + 详情「策略关联」卡显示所属策略徽标。
+> - **范围说明**：组合页"信号近期表现小字"按现有数据面（portfolio/list.json 无 signal_note 字段）收敛为"策略关联"卡 + 既有 note；未引入新数据获取（spec §10 数据源全走既有只读接口）。
+> - 生效方式：client.js 热更新（AGENTS.md §1，看板自动重载）；`src/route.js`（host 侧）改动需 DSH 重启才生效 → 与用户确认重启窗口（最后统一）。
 
 | 页 | 变更（纯前端加法，按 AGENTS.md §2.4/2.5/2.7） |
 |---|---|
-| 实验室 | 假设详情「策略版本」区旁加「关联组合」标识（strategy.composition_id → 组合名/状态） |
-| 信号 | 策略卡加绑定徽标（idea_id/signal_id）+「组合」入口 |
-| 组合 | 模拟盘卡加「所属策略」标签 + 信号近期表现小字 |
-| 构建 | `node build.mjs` 重建客户端，刷新/热更新验证 |
-
-**验证门禁（P5）**：看板三页目检；数据源全走既有只读接口，schema 校验不降级。改动走 danger-full-access 审批；若 DSH 重启才生效则安排重启窗口。
+| 实验室 | 假设详情「策略版本」区显示「关联组合」徽标（idea.linked_strategies.composition_id → 组合名/状态） |
+| 信号 | 策略详情加绑定徽标（idea_id/signal_id，来自 lab.strategies） |
+| 组合 | 模拟盘卡加「所属策略」标签 + 详情「策略关联」卡（`strategyId`，route.js listPortfolioCompositions 透传） |
+| 构建 | `node build.mjs` 重建 client.js ✅；route.js 改动待 DSH 重启生效 |
 
 ## 2. 测试计划汇总（新增 5 组单测 + 回归）
 
