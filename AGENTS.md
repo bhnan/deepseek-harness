@@ -84,3 +84,40 @@
 | 定时任务 | `data/cron/tasks.json` + 交易日历 |
 
 所有数据由每日盘后管道生成；个股/行业/指数/聚合日线在看板请求时按需导出。
+
+## 5. 插件接线：开发目录 → 插件单源仓库 → DSH（trading-dashboard 与 trading-tools 同理）
+
+看板和交易工具都是 DSH 插件，接入链路是**三层**，改错层 = 改动不生效：
+
+```
+① 开发入口（本仓库）
+   /root/bhn/trading/plugins/trading-dashboard → 符号链接指回 ②
+   /root/bhn/trading/plugins/trading-tools     → 符号链接指回 ②
+        │
+        ▼  （单源真身，独立 Git 仓库 /root/.dsh/plugins，master 分支）
+② 插件单源仓库 /root/.dsh/plugins/
+   trading-dashboard/   看板：src/（host.js 数据路由 + client/*.jsx 页面源码）
+                        client.js（esbuild 产物，node build.mjs 生成）
+   trading-tools/       工具：lib/index.js（COMMANDS 表：CLI 命令 → DSH 工具注册）
+        │
+        ▼  （/root/.dsh/profiles/web/package.json 按协议安装进 node_modules/@bhn/<name>）
+③ DSH profile /root/.dsh/profiles/web/
+   "@bhn/trading-dashboard": "file:..." → 拷贝安装（快照！host 侧改动不会自动传导）
+   "@bhn/trading-tools":     "link:..." → 符号链接（源码改动重启即生效）
+   注册与配置：cordis.patch.yml（trading-dashboard 注入 dataRoot/repoRoot/python 路径、hotReload）
+   加载者：systemd 服务 dsh-web.service（重启 = systemctl restart dsh-web）
+```
+
+### 改动生效规则（最容易踩的坑）
+
+| 改了什么 | 生效方式 |
+|:---|:---|
+| 看板 client 页面（`src/client/*.jsx`） | `node build.mjs`（在 `/root/.dsh/plugins/trading-dashboard/`）→ client.js 热更新，无需重启 |
+| 看板 host 侧（`src/route.js`、`src/host.js`） | ⚠️ profile 里是 **file: 拷贝快照**：需 `cp src/route.js /root/.dsh/profiles/web/node_modules/@bhn/trading-dashboard/src/` + `systemctl restart dsh-web`（或重新 pnpm install） |
+| trading-tools（`lib/index.js`） | profile 是 **link: 符号链接**：`systemctl restart dsh-web` 即生效 |
+| 不确定加载的是哪份 | 看 `node_modules/@bhn/<name>` 是 symlink 还是真实目录（`ls -la /root/.dsh/profiles/web/node_modules/@bhn/`） |
+
+### 历史教训（2026-09-05 实战）
+
+- 两个插件曾各有一份 repo 内拷贝，与 `/root/.dsh/plugins/` 单源**分叉**（trading-tools 旧副本缺 iter2 全部改动）——已收敛：`plugins/` 下两个名字现在都是指向单源仓库的符号链接，**不要再在 repo 内维护插件实体副本**。
+- 插件单源仓库自己的说明见 `/root/.dsh/plugins/AGENTS.md`（三部分逻辑：源码→Node 模块→注册配置）。
