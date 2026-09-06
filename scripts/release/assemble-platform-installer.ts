@@ -173,7 +173,10 @@ const runtime = join(packageRoot, 'runtime')
 mkdirSync(runtime, { recursive: true })
 const dependencies = Object.fromEntries(Object.entries(payload).map(([name, filename]) => [name, 'file:../payload/' + filename]))
 writeFileSync(join(runtime, 'package.json'), JSON.stringify({ name: 'dsh-filetree-runtime', private: true, version: '0.0.0', dependencies }, null, 2) + '\\n')
-const result = spawnSync('npm', ['install', '--prefix', runtime, '--package-lock=false', '--no-audit', '--no-fund'], { stdio: 'inherit', env: process.env })
+const npmEnvironment = { ...process.env }
+delete npmEnvironment.npm_config_global
+delete npmEnvironment.npm_config_location
+const result = spawnSync('npm', ['install', '--prefix', runtime, '--package-lock=false', '--no-audit', '--no-fund'], { stdio: 'inherit', env: npmEnvironment })
 if (result.error !== undefined) throw result.error
 if (result.status !== 0) throw new Error('npm failed while assembling the DeepSeek Harness runtime with exit code ' + String(result.status))
 `
@@ -271,7 +274,7 @@ export function assemblePlatformInstaller(options: {
   })
   rmSync(root, { recursive: true, force: true })
   mkdirSync(root, { recursive: true })
-  const entryReadme = `# @${options.namespace}/${PACKAGE_SUFFIX.entry}\n\nInstall the DeepSeek Harness file-tree runtime on macOS Apple Silicon or Linux x64. Configure @${options.namespace}:registry=https://npm.pkg.github.com and a GitHub token with read:packages before installing.\n`
+  const entryReadme = `# @${options.namespace}/${PACKAGE_SUFFIX.entry}\n\nInstall the DeepSeek Harness file-tree runtime on macOS Apple Silicon or Linux x64. Configure @${options.namespace}:registry=https://npm.pkg.github.com and a GitHub token with read:packages before installing. A global installation replaces an existing global dsh command only when the operator explicitly requests it.\n`
   const platformReadme = `# DeepSeek Harness platform runtime\n\nThis package is selected by @${options.namespace}/${PACKAGE_SUFFIX.entry} for its declared operating system and CPU.\n`
   const launchers = launcherSources(options.namespace)
   writeStagingPackage(join(root, 'entry'), entryManifests.entry, [], {}, launchers.entry, undefined, entryReadme)

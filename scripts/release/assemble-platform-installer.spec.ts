@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -23,6 +23,23 @@ function packFixture(root: string, name: string, version: string): string {
   const tarball = join(root, `${name.replaceAll('/', '-')}-${version}.tgz`)
   execFileSync('tar', ['-czf', tarball, '-C', packageRoot, 'package'])
   return tarball
+}
+
+/** Write an npm stand-in that records the configuration received from postinstall. */
+function writeNpmRecorder(root: string, record: string): string {
+  const bin = join(root, 'bin')
+  mkdirSync(bin, { recursive: true })
+  const executable = join(bin, 'npm')
+  writeFileSync(executable, `#!/usr/bin/env node
+import { writeFileSync } from 'node:fs'
+writeFileSync(process.env.TEST_NPM_RECORD, JSON.stringify({
+  args: process.argv.slice(2),
+  global: process.env.npm_config_global ?? null,
+  location: process.env.npm_config_location ?? null,
+}) + '\\n')
+`)
+  chmodSync(executable, 0o755)
+  return bin
 }
 
 describe('platform installer manifests', () => {
@@ -95,6 +112,7 @@ describe('platform installer manifests', () => {
     const mac = JSON.parse(readFileSync(join(out, 'macos-arm64', 'package.json'), 'utf8')) as Record<string, unknown>
     expect(entry.name).toBe('@bhnan/dsh-filetree')
     expect(entry.version).toBe(installerVersion)
+    expect(readFileSync(join(out, 'entry', 'README.md'), 'utf8')).toContain('global installation')
     expect(mac.name).toBe('@bhnan/dsh-filetree-macos-arm64')
     expect(mac.version).toBe(installerVersion)
     expect(readFileSync(join(out, 'macos-arm64', 'payload', 'index.json'), 'utf8')).toContain('@deepseek-ai/dsh')
@@ -106,6 +124,38 @@ describe('platform installer manifests', () => {
     expect(platformLauncher).toMatch(/^#!\/usr\/bin\/env node\n/)
     expect(() => execFileSync(process.execPath, ['--check', join(out, 'entry', 'bin', 'dsh.mjs')])).not.toThrow()
     expect(() => execFileSync(process.execPath, ['--check', join(out, 'linux-x64', 'bin', 'dsh.mjs')])).not.toThrow()
+  })
+
+  it('does not propagate global npm configuration into platform runtime installation', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-installer-global-'))
+    roots.push(root)
+    const dsh = mkdtempSync(join(root, 'dsh-'))
+    const vendor = mkdtempSync(join(root, 'vendor-'))
+    const landlock = mkdtempSync(join(root, 'landlock-'))
+    roots.push(dsh, vendor, landlock)
+    packFixture(dsh, '@deepseek-ai/dsh', sourceVersion)
+    packFixture(vendor, '@deepseek-ai/cordis', '4.0.0')
+    packFixture(landlock, '@deepseek-ai/node-addon-landlock-run', '0.1.1')
+    const out = join(root, 'out')
+    assemblePlatformInstaller({ namespace: 'bhnan', version: installerVersion, sourceVersion, dsh, vendor, landlock, out })
+    const recorder = join(root, 'npm-record.json')
+    const recorderBin = writeNpmRecorder(root, recorder)
+    const platform = process.platform === 'darwin' ? 'macos-arm64' : 'linux-x64'
+
+    execFileSync(process.execPath, [join(out, platform, 'scripts', 'postinstall.mjs')], {
+      env: {
+        ...process.env,
+        PATH: `${recorderBin}:${process.env.PATH ?? ''}`,
+        TEST_NPM_RECORD: recorder,
+        npm_config_global: 'true',
+        npm_config_location: 'global',
+      },
+    })
+
+    const observed = JSON.parse(readFileSync(recorder, 'utf8')) as { args: string[]; global: string | null; location: string | null }
+    expect(observed.args).toContain('install')
+    expect(observed.global).toBeNull()
+    expect(observed.location).toBeNull()
   })
 })
 
