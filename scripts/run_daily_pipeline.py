@@ -44,12 +44,13 @@ def main(trading_date: str | None = None) -> dict:
         return {"skipped": f"{day} 非交易日"}
 
     steps = [("market", lambda: run_market(day))]
-    steps.append(("portfolio", lambda: settle_compositions(day)))
+    # index_daily 必须先于 portfolio：组合 mark-to-market 要用当天指数收盘记 benchmark_nav
     try:
         from pipeline.collect_signals import collect_index_daily
         steps.append(("index_daily", lambda: str(collect_index_daily(day))))
     except ImportError:
         pass
+    steps.append(("portfolio", lambda: settle_compositions(day)))
     try:
         from pipeline.collect_sector import (SW_L1_INFO, collect_sw_map, collect_sw_spot)
         if not SW_L1_INFO.exists():

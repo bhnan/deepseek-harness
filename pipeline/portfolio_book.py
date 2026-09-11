@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 DEFAULT_INITIAL_CAPITAL = 1_000_000
 LOT_SIZE = 100
+DEFAULT_BENCHMARK = "sh000905"
 
 
 class PortfolioError(ValueError):
@@ -340,8 +341,45 @@ class PortfolioBook:
             raise PortfolioError("composition has no positive initial capital")
         nav = round((float(result.get("cash", 0.0)) + market_value) / initial_capital, 6)
         result["positions"] = positions
-        result.setdefault("nav_history", []).append({"date": trading_date, "nav": nav})
+        point: dict = {"date": trading_date, "nav": nav}
+        benchmark_nav = self._benchmark_nav(result.get("nav_history") or [], trading_date)
+        if benchmark_nav is not None:
+            point["benchmark_nav"] = benchmark_nav
+        result.setdefault("nav_history", []).append(point)
         return result
+
+    def _benchmark_nav(self, history: list[dict], trading_date: str) -> float | None:
+        """Benchmark NAV rebased to 1.0 at the composition's first NAV point.
+
+        Reads sh000905 closes from the A3 index daily asset; returns None (field
+        omitted, never fabricated) when the asset or the required dates are absent.
+        """
+        closes = self._benchmark_closes()
+        if not closes:
+            return None
+        base_date = str(history[0].get("date", "")) if history else trading_date
+        base = closes.get(base_date)
+        current = closes.get(trading_date)
+        if not base or not current or base <= 0:
+            return None
+        return round(current / base, 6)
+
+    def _benchmark_closes(self) -> dict[str, float] | None:
+        """sh000905 close series keyed by date, from data/market/index_daily.parquet."""
+        cached = getattr(self, "_benchmark_closes_cache", None)
+        if cached is not None:
+            return cached or None
+        asset = self._data_root / "market" / "index_daily.parquet"
+        try:
+            import pandas as pd
+
+            frame = pd.read_parquet(asset, columns=["code", "date", "close"])
+            rows = frame[frame["code"] == DEFAULT_BENCHMARK]
+            closes = {str(d): float(c) for d, c in zip(rows["date"], rows["close"]) if c}
+        except Exception:
+            closes = {}
+        self._benchmark_closes_cache = closes  # 空表也缓存，避免每个组合重复读盘
+        return closes or None
 
     def _all(self) -> list[tuple[str, dict]]:
         """Read every composition in deterministic order."""
