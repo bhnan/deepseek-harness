@@ -619,6 +619,33 @@ def _performance_curve(state: dict | None) -> list[dict]:
     ]
 
 
+def _spot_change_pct_map(trading_date: str) -> dict[str, float]:
+    """当日 a_spot 的 代码 → 涨跌幅(%)；资产缺失返回空表（调用方保持字段缺席，不伪造）。"""
+    spot_path = DATA_ROOT / "market" / trading_date / "a_spot.json"
+    try:
+        spot = json.loads(spot_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    out: dict[str, float] = {}
+    for s in spot.get("data", {}).get("stocks", []):
+        code, chg = str(s.get("代码", "")), s.get("涨跌幅")
+        if code and chg is not None:
+            try:
+                out[code] = float(chg)
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+def _rows_change_pct(rows: list[dict], chg_map: dict[str, float]) -> float | None:
+    """一组持仓/候选的当日等权平均涨跌幅；无任何有效报价时返回 None。"""
+    vals = [chg_map[str(r.get("symbol"))] for r in rows
+            if r.get("symbol") and str(r.get("symbol")) in chg_map]
+    if not vals:
+        return None
+    return round(float(pd.Series(vals).mean()), 2)
+
+
 def _frozen_derived(book: PortfolioBook, strategy_id: str) -> dict:
     """停用策略的冻结展示：保留最后组合快照与净值曲线，但不扫描、不排队。"""
     derived: dict = {
@@ -688,6 +715,10 @@ def _scan_factor_ranking(s: dict, trading_date: str, book: PortfolioBook) -> dic
             "constituents": _signal_rows(rows),
             "dsl_rules": dsl_rules,
         }
+        # 非扫描日同样给出当日涨跌（持仓等权平均，来自 a_spot）；取不到则字段缺席，不伪造
+        chg = _rows_change_pct(rows, _spot_change_pct_map(trading_date))
+        if chg is not None:
+            derived["change_pct"] = chg
 
     curve = _performance_curve(state)
     if curve:

@@ -196,6 +196,30 @@ class PortfolioBook:
         self._write_many(changes)
         return [state for _, state in changes]
 
+    def cancel_pending(self, composition_id: str, reason: str = "") -> dict:
+        """Cancel a stuck pending order without touching existing positions.
+
+        供清理历史遗留的僵尸订单（execution_date 已远去、永远不会被 settle 命中）；
+        取消记录写入 state.cancelled_orders 留痕，持仓与净值不动。
+        """
+        state = self.read(composition_id)
+        pending = state.get("pending_order")
+        if not pending:
+            raise PortfolioError(f"composition {composition_id} has no pending order")
+        result = copy.deepcopy(state)
+        result["pending_order"] = None
+        result.setdefault("cancelled_orders", []).append(
+            {
+                "cancelled_at": datetime.now(ZoneInfo("Asia/Shanghai")).strftime(
+                    "%Y-%m-%dT%H:%M:%S+08:00"
+                ),
+                "reason": reason,
+                "order": pending,
+            }
+        )
+        self._write(composition_id, result)
+        return result
+
     def read(self, composition_id: str) -> dict:
         """Read a persisted composition by its stable identifier."""
         self._validate_composition_id(composition_id)
