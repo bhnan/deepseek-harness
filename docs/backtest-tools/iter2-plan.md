@@ -1,5 +1,7 @@
 # Plan — 回测工具迭代 2（iter2）实现计划
 
+**Status: completed（2026-09-05）** — P0–P5 全部交付并通过门禁验证（各阶段门禁证据见对应小节；收尾核对与最终 211 例全量回归见 §4 末尾注记）。后续修复与调整记录见本目录 `change.md`。
+
 > **Build 阶段产物 v0.1（评审稿）**。输入：`docs/backtest-tools/iter2-intent.md`（已确认）、`docs/backtest-tools/iter2-spec.md`（已确认 `2960345`）。
 > 本计划批准前**不写实现代码**；批准后按 P0→P5 顺序实施，每阶段独立可验证。
 
