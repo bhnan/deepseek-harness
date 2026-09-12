@@ -38,7 +38,9 @@
 | 财报（`trading_financials`） | `data/pit_financial/raw_profit_sheets\|raw_balance_sheets\|raw_cashflow_sheets/<SYM>.csv` + 规范化面板 `factor_panel_*.parquet` | 全市场 5,551 只 |
 | 交易日历 | `data/calendar/trade_dates.json` | 全历史 |
 | 全市场清单 | `data/reference/all_a_codes.json` | 5,551 只（含北交所） |
+| 原油（外部研究数据，直接读 parquet） | `data/macro/oil/wti_spot_fred.parquet`、`brent_spot_fred.parquet` | FRED/EIA 现货 1986 起 |
 | 生命周期（`trading_lab_sync`） | `lab/{ideas,signals,strategies,experiments,runs,evaluations,conclusions}` | 版本化/不可变 |
 
 **PIT 说明**：财报/估值带 `NOTICE_DATE` 时点字段，回测引擎 `as_of` 视图只暴露 `NOTICE_DATE ≤ 决策日` 的数据——财务类因子无需自己对齐披露时点。
+**原油数据**：单源 FRED（EIA 官方），cron `oil-daily` 每天 16:30 更新；回测对齐「油价观测日 D → A 股交易日 D+1」，日更最新观测为 T-2；详见 `data/macro/oil/README.md` 与 DATA_QUERY.md「外部数据 — 原油」。
 **采集进度**：`data/logs/*_state.json`（估值/日线/财报采集断点续传状态，内部用）。
