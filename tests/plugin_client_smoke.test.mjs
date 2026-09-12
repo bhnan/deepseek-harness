@@ -14,6 +14,12 @@ const BUNDLE = process.argv.find((a) => a.endsWith("client.js"))
 
 test("client.js 可被加载器装载且 apply 可执行", () => {
   let captured = null;
+  // 面板开合状态走裸 localStorage（真实浏览器全局），node 沙箱补一个空实现
+  globalThis.localStorage = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+  };
   globalThis.window = {
     addEventListener() {},
     removeEventListener() {},
@@ -40,6 +46,8 @@ test("client.js 可被加载器装载且 apply 可执行", () => {
   const requireMock = (id) => {
     if (id === "react") return reactStub;
     if (id === "react/jsx-runtime") return { jsx: reactStub.createElement, jsxs: reactStub.createElement, Fragment: reactStub.Fragment };
+    // index.jsx 自单源化起就用 createRoot 挂载面板；真实运行时由 shell 提供该模块
+    if (id === "react-dom/client") return { createRoot: () => ({ render: () => {} }) };
     throw new Error("bundle 引用了未预期的外部模块: " + id);
   };
   const exportsObj = captured.factory(requireMock);   // 工厂返回模块导出（内部 module.exports）
