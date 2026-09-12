@@ -83,7 +83,10 @@ class StrategyCompositionFlowTest(unittest.TestCase):
         self.assertEqual(active["status"], "active")
         self.assertEqual([position["quantity"] for position in active["positions"]], [50000, 20000])
         self.assertEqual([position["cost_price"] for position in active["positions"]], [10.0, 25.0])
-        self.assertEqual(active["nav_history"], [{"date": "2026-08-28", "nav": 1.005}])
+        self.assertEqual(
+            active["nav_history"],
+            [{"date": "2026-08-28", "open": 1.0, "nav": 1.005, "close": 1.005}],
+        )
 
         self.assertEqual(settle_compositions("2026-08-28", data_root=self._tmp), {"settled": [], "marked": []})
         self.assertEqual(settle_compositions("2026-08-31", data_root=self._tmp)["marked"], ["strategy:factor-test"])
@@ -92,10 +95,69 @@ class StrategyCompositionFlowTest(unittest.TestCase):
         self.assertEqual(
             final["nav_history"],
             [
-                {"date": "2026-08-28", "nav": 1.005},
-                {"date": "2026-08-31", "nav": 1.01},
+                {"date": "2026-08-28", "open": 1.0, "nav": 1.005, "close": 1.005},
+                {"date": "2026-08-31", "open": 1.002, "nav": 1.01, "close": 1.01},
             ],
         )
+
+    def test_stale_pending_order_recovers_on_next_scan_day(self):
+        """僵尸订单（settle 未命中）不再冻结策略：下个扫描日重新扫描排队，旧单归档。"""
+        self._write_calendar(["2026-08-27", "2026-08-28", "2026-08-31", "2026-09-01"])
+        self._write_market("2026-09-01", 10.2, 10.6, 24.0, 23.5)
+        book = PortfolioBook(data_root=self._tmp, market=SnapshotMarket(self._tmp))
+        # 测试期遗留：08-27 排队（exec 08-28），当日开盘价缺失未成交 → 僵尸订单
+        book.queue_strategy(
+            strategy_id="factor-test",
+            signal_date="2026-08-27",
+            candidates=[{"symbol": "sh600001", "name": "浦发银行", "weight": 7.0}],
+        )
+
+        strategy = {
+            "strategy_id": "factor-test",
+            "strategy_name": "因子测试",
+            "has_dsl": True,
+            "signal_type": "factor_ranking",
+            "definition": {
+                "factor_signal": {"rebalance": "weekly"},
+                "scan_config": {"frequency": "weekly"},
+            },
+        }
+        derived = {
+            "signal_note": "测试选股",
+            "dsl_status": "executed",
+            "dsl_rules": {"fatigue": "", "repair": "", "pairing": "调仓频率: weekly"},
+            "constituents": [
+                {"symbol": "sz000002", "name": "万科A", "weight": 4.0},
+            ],
+        }
+        calendar = [
+            pd.Timestamp(day)
+            for day in ["2026-08-27", "2026-08-28", "2026-08-31", "2026-09-01"]
+        ]
+        with (
+            patch.object(cs, "list_strategies", return_value=[strategy]),
+            patch.object(cs, "run_stock_factor_scan", return_value=derived),
+            patch.object(cs, "trading_calendar", return_value=calendar),
+        ):
+            cs.collect_signals("2026-08-31")
+
+        state = book.read("strategy:factor-test")
+        self.assertEqual(state["pending_order"]["signal_date"], "2026-08-31")
+        self.assertEqual(state["pending_order"]["execution_date"], "2026-09-01")
+        self.assertEqual(len(state["cancelled_orders"]), 1)
+        self.assertEqual(state["cancelled_orders"][0]["order"]["signal_date"], "2026-08-27")
+
+        archived = json.loads(
+            (self._tmp / "signals" / "2026-08-31" / "signals.json").read_text(encoding="utf-8")
+        )
+        note = archived["data"]["strategies"][0]["derived"]["signal_note"]
+        self.assertIn("已排队 2026-09-01", note)
+
+        result = settle_compositions("2026-09-01", data_root=self._tmp)
+        self.assertEqual(result["settled"], ["strategy:factor-test"])
+        settled = book.read("strategy:factor-test")
+        self.assertEqual([row["symbol"] for row in settled["positions"]], ["sz000002"])
+        self.assertEqual(settled["pending_order"], None)
 
     def _write_calendar(self, days: list[str]):
         self._write(self._tmp / "calendar" / "trade_dates.json", days)

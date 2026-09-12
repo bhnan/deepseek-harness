@@ -138,14 +138,7 @@ class PortfolioBook:
         path = self._path(composition_id)
         if path.exists():
             state = self.read(composition_id)
-            pending = state.get("pending_order")
-            if pending:
-                if pending == order:
-                    return state
-                raise PortfolioError(
-                    f"composition {composition_id} already has a pending order for "
-                    f"{pending.get('execution_date')}"
-                )
+            state = self._supersede_stale_pending(state, order)
             if state.get("definition", {}).get("kind") != "simulation":
                 raise PortfolioError(f"composition {composition_id} is not a simulation")
             state["pending_order"] = order
@@ -184,7 +177,11 @@ class PortfolioBook:
         return [state for _, state in changes]
 
     def mark_to_market(self, trading_date: str) -> list[dict]:
-        """Record one close-valued NAV point per active composition and trading day."""
+        """Record one close-valued NAV point per active composition and trading day.
+
+        当日指数收盘源滞后时新点会缺 benchmark_nav；数据在后续交易日到位后，
+        由 _marked_state 的回填步骤自动补齐历史缺口（只补缺失字段，绝不改已有值）。
+        """
         changes: list[tuple[str, dict]] = []
         for composition_id, state in self._all():
             if state.get("status") != "active":
@@ -195,6 +192,45 @@ class PortfolioBook:
             changes.append((composition_id, self._marked_state(state, trading_date)))
         self._write_many(changes)
         return [state for _, state in changes]
+
+    def _supersede_stale_pending(self, state: dict, order: dict) -> dict:
+        """Archive a pending order whose execution window has already passed.
+
+        ``settle`` only fills orders whose ``execution_date`` equals the settling
+        day, so a pending order left over from a failed/missed settlement can
+        never be matched again — and would block every future queue attempt
+        (the "zombie order").  When the new order's ``signal_date`` is at or
+        after the stale order's ``execution_date``, archive the stale order to
+        ``cancelled_orders`` (audit trail, positions untouched) and let the new
+        order proceed: the strategy skips that one rebalance and re-enters on
+        the next signal.  A genuinely competing live order still raises.
+        """
+        pending = state.get("pending_order")
+        if not pending or pending == order:
+            return state
+        pending_execution = str(pending.get("execution_date", ""))
+        signal_date = str(order.get("signal_date", ""))
+        if pending_execution and signal_date and pending_execution > signal_date:
+            raise PortfolioError(
+                f"composition {state['definition']['id']} already has a pending order for "
+                f"{pending_execution}"
+            )
+        result = copy.deepcopy(state)
+        result["pending_order"] = None
+        result.setdefault("cancelled_orders", []).append(
+            {
+                "cancelled_at": datetime.now(ZoneInfo("Asia/Shanghai")).strftime(
+                    "%Y-%m-%dT%H:%M:%S+08:00"
+                ),
+                "reason": (
+                    f"stale pending order (execution_date {pending_execution} at or before new "
+                    f"signal_date {signal_date}) superseded by a new signal queue: it could "
+                    "never be settled and would permanently block rebalancing"
+                ),
+                "order": pending,
+            }
+        )
+        return result
 
     def cancel_pending(self, composition_id: str, reason: str = "") -> dict:
         """Cancel a stuck pending order without touching existing positions.
@@ -335,9 +371,24 @@ class PortfolioBook:
         return result
 
     def _marked_state(self, state: dict, trading_date: str) -> dict:
-        """Return a close-valued state and append its NAV entry."""
+        """Return a close-valued state and append one daily open/close NAV entry.
+
+        The entry records ``nav`` (close-valued, the ledger's canonical field
+        read by cards/line charts) plus an explicit ``close`` (same value, the
+        candlestick contract) and — when the day's snapshot provides opening
+        prices — ``open``, so every composition accumulates its own daily
+        open/close series.  No intraday high/low is recorded: daily bars cannot
+        recover it exactly, and the candlestick renderer draws open→close bodies
+        only.  ``open`` is exact: holdings × snapshot open + cash, and on
+        settlement days the executed lots were bought at that same open, so it
+        equals the pre-settle open value.  ``open`` is omitted (never
+        fabricated) when any holding lacks the price.
+        """
         result = copy.deepcopy(state)
         market_value = 0.0
+        open_value = 0.0
+        open_complete = True
+        any_valued_position = False
         positions = []
         for original in result.get("positions", []):
             position = dict(original)
@@ -359,18 +410,56 @@ class PortfolioBook:
                     }
                 )
                 market_value += value
+                any_valued_position = True
+                opening = quote.get("open")
+                if (
+                    isinstance(opening, (int, float))
+                    and not isinstance(opening, bool)
+                    and opening > 0
+                ):
+                    open_value += quantity * float(opening)
+                else:
+                    open_complete = False
             positions.append(position)
         initial_capital = float(result["definition"]["initial_capital"])
         if initial_capital <= 0:
             raise PortfolioError("composition has no positive initial capital")
-        nav = round((float(result.get("cash", 0.0)) + market_value) / initial_capital, 6)
+        cash = float(result.get("cash", 0.0))
+        nav = round((cash + market_value) / initial_capital, 6)
         result["positions"] = positions
-        point: dict = {"date": trading_date, "nav": nav}
-        benchmark_nav = self._benchmark_nav(result.get("nav_history") or [], trading_date)
+        point: dict = {"date": trading_date, "nav": nav, "close": nav}
+        if any_valued_position and open_complete:
+            point["open"] = round((cash + open_value) / initial_capital, 6)
+        history = result.setdefault("nav_history", [])
+        self._backfill_benchmark(history)
+        benchmark_nav = self._benchmark_nav(history, trading_date)
         if benchmark_nav is not None:
             point["benchmark_nav"] = benchmark_nav
-        result.setdefault("nav_history", []).append(point)
+        history.append(point)
         return result
+
+    def _backfill_benchmark(self, history: list[dict]) -> bool:
+        """自愈回填：指数收盘数据迟到时，为缺 benchmark_nav 的历史点补值。
+
+        只补缺失字段，绝不改已有值；基准口径与 _benchmark_nav 一致
+        （以首日收盘重定基）。返回是否发生了修改。
+        """
+        closes = self._benchmark_closes()
+        if not closes:
+            return False
+        base = closes.get(str(history[0].get("date", ""))) if history else None
+        if not base or base <= 0:
+            return False
+        changed = False
+        for point in history:
+            if point.get("benchmark_nav") is not None:
+                continue
+            current = closes.get(str(point.get("date", "")))
+            if not current or current <= 0:
+                continue
+            point["benchmark_nav"] = round(current / base, 6)
+            changed = True
+        return changed
 
     def _benchmark_nav(self, history: list[dict], trading_date: str) -> float | None:
         """Benchmark NAV rebased to 1.0 at the composition's first NAV point.

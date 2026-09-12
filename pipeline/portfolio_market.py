@@ -18,7 +18,11 @@ class SnapshotMarket:
         self._data_root = Path(data_root)
 
     def quote(self, trading_date: str, symbol: str) -> dict | None:
-        """Return the normalized quote for one ticker on a persisted market date."""
+        """Return the normalized quote for one ticker on a persisted market date.
+
+        ``open``/``close`` drive settlement and close valuation; ``open`` also
+        feeds the composition's daily open/close NAV record (candlestick bodies).
+        """
         path = self._data_root / "market" / trading_date / "a_spot.json"
         if not path.exists():
             return None
