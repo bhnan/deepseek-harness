@@ -672,10 +672,15 @@ def _scan_factor_ranking(s: dict, trading_date: str, book: PortfolioBook) -> dic
     scan_freq = defn.get("scan_config", {}).get("frequency", rebalance)
 
     state = _strategy_state(book, s["strategy_id"])
+    pending = state.get("pending_order") if state else None
+    # 在途订单 = execution_date 仍在未来；过期的僵尸订单（settle 永远不会命中）
+    # 视为不存在——扫描日仍严格按调仓节奏判定，排队时由 queue_strategy 归档僵尸单自愈，
+    # 避免在非扫描日插入计划外调仓破坏周频/月频节奏。
+    pending_live = bool(pending) and str(pending.get("execution_date", "")) > trading_date
     if state is None:
         is_scan_day = True
-    elif state.get("pending_order"):
-        is_scan_day = state["pending_order"].get("signal_date") == trading_date
+    elif pending_live:
+        is_scan_day = pending.get("signal_date") == trading_date
     else:
         is_scan_day = rebalance_due(
             pd.Timestamp(trading_date), trading_calendar(), scan_freq
@@ -696,14 +701,14 @@ def _scan_factor_ranking(s: dict, trading_date: str, book: PortfolioBook) -> dic
                     f"{derived['signal_note']} · 已排队 {pending['execution_date']} 开盘执行"
                 )
     else:
-        pending = state.get("pending_order") if state else None
-        rows = pending.get("candidates", []) if pending else state.get("positions", [])
+        rows_pending = pending if pending_live else None
+        rows = rows_pending.get("candidates", []) if rows_pending else state.get("positions", [])
         last_scan = load_latest_scan(s["strategy_id"])
         dsl_rules = last_scan.get("dsl_rules") if last_scan else None
         if not dsl_rules:
             dsl_rules = {"fatigue": "", "repair": "", "pairing": f"调仓频率: {scan_freq}"}
-        if pending:
-            note = f"等待 {pending['execution_date']} 开盘执行，尚未持仓"
+        if rows_pending:
+            note = f"等待 {rows_pending['execution_date']} 开盘执行，尚未持仓"
         elif rows:
             as_of = (state.get("nav_history") or [{"date": "?"}])[-1]["date"]
             note = f"非扫描日（{scan_freq}）· 沿用 {as_of} 已执行组合"
@@ -773,19 +778,62 @@ def collect_signals(trading_date: str) -> Path:
     )
 
 
+INDEX_CODES = ["sh000001", "sz399001", "sz399006", "sh000300", "sh000905"]
+
+
 def collect_index_daily(trading_date: str) -> Path:
-    """A3：五个指数日线（sparkline 与组合基准用）。全量重写 parquet。"""
+    """A3：五个指数日线（sparkline 与组合基准用）。全量重写 parquet。
+
+    新浪源（stock_zh_index_daily）当日 bar 可能滞后缺失（2026-09-11 实测：
+    16:45 收盘后抓取仍无当日行，导致组合 benchmark_nav 当天缺席）。
+    缺失时用腾讯源（stock_zh_index_daily_tx，实测当日即有）补该日一行；
+    TX 无 volume 列（amount 语义不同不可混用），volume 置 NaN 留空，
+    由导出层转 null。两源都无当日行则保持原行为（字段缺席，绝不编造）。
+    """
+    import datetime
+
     import akshare as ak
     import pandas as pd
 
     from .io import DATA_ROOT
 
+    target = datetime.date.fromisoformat(trading_date)
     frames = []
-    for code in ["sh000001", "sz399001", "sz399006", "sh000300", "sh000905"]:
+    for code in INDEX_CODES:
         df = ak.stock_zh_index_daily(symbol=code)
         df["code"] = code
-        frames.append(df[["code", "date", "open", "high", "low", "close", "volume"]])
+        frame = df[["code", "date", "open", "high", "low", "close", "volume"]]
+        dates = {str(day)[:10] for day in frame["date"]}
+        if trading_date not in dates:
+            patch = _tx_index_patch(ak, code, target)
+            if patch is not None:
+                frame = pd.concat([frame, pd.DataFrame([patch])], ignore_index=True)
+        frames.append(frame)
     path = DATA_ROOT / "market" / "index_daily.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)
     pd.concat(frames, ignore_index=True).to_parquet(path, index=False)
     return path
+
+
+def _tx_index_patch(ak, code: str, target_date) -> dict | None:
+    """腾讯指数日线中取目标交易日一行（新浪缺当日 bar 时的补源）；无则 None。
+
+    TX 无 volume 列——置 NaN 留空（导出层转 null），不把 amount 冒充成交量。
+    """
+    try:
+        tx = ak.stock_zh_index_daily_tx(symbol=code)
+    except Exception:
+        return None
+    rows = tx[tx["date"] == target_date]
+    if rows.empty:
+        return None
+    row = rows.iloc[0]
+    return {
+        "code": code,
+        "date": target_date,
+        "open": float(row["open"]),
+        "high": float(row["high"]),
+        "low": float(row["low"]),
+        "close": float(row["close"]),
+        "volume": float("nan"),
+    }

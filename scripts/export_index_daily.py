@@ -24,8 +24,16 @@ def export(code: str, n: int = 800) -> dict:
     df = df[df["code"] == code].sort_values("date").tail(n)
     if df.empty:
         raise ValueError(f"{code} 无指数日线数据")
+
+    def _json_volume(value):
+        # 腾讯源补行无 volume（NaN）→ null；绝不让 NaN 混进 JSON（JSON.parse 会断）
+        try:
+            return None if value is None or pd.isna(value) else value
+        except (TypeError, ValueError):
+            return value
+
     bars = [{"date": str(r["date"])[:10], "open": r["open"], "high": r["high"],
-             "low": r["low"], "close": r["close"], "volume": r.get("volume")}
+             "low": r["low"], "close": r["close"], "volume": _json_volume(r.get("volume"))}
             for _, r in df.iterrows()]
     return {"code": code, "bars": bars}
 

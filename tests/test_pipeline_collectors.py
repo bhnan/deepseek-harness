@@ -149,6 +149,49 @@ class QuotesSubsetTest(unittest.TestCase):
             self.assertEqual(quotes["sh600126"]["涨跌幅"], -0.3)
 
 
+class IndexDailyFallbackTest(unittest.TestCase):
+    """A3 指数日线：新浪源缺当日 bar 时用腾讯源补行（2026-09-11 缺口教训）。"""
+
+    def test_collect_index_daily_patches_missing_day_from_tx(self):
+        import tempfile
+        from unittest.mock import patch
+
+        import pandas as pd
+
+        from pipeline import io
+        import pipeline.collect_signals as cs
+
+        sina_frame = pd.DataFrame([
+            {"date": pd.Timestamp("2026-09-10").date(), "open": 1.0, "high": 2.0,
+             "low": 0.5, "close": 1.5, "volume": 100.0},
+        ])
+        tx_frame = pd.DataFrame([
+            {"date": pd.Timestamp("2026-09-10").date(), "open": 1.0, "high": 2.0,
+             "low": 0.5, "close": 1.5, "amount": 9.0},
+            {"date": pd.Timestamp("2026-09-11").date(), "open": 1.5, "high": 2.5,
+             "low": 1.4, "close": 1.6, "amount": 8.0},
+        ])
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old_io_root, old_cs_root = io.DATA_ROOT, cs.DATA_ROOT
+            io.DATA_ROOT = root
+            cs.DATA_ROOT = root
+            try:
+                with patch("akshare.stock_zh_index_daily", return_value=sina_frame), \
+                     patch("akshare.stock_zh_index_daily_tx", return_value=tx_frame):
+                    out = cs.collect_index_daily("2026-09-11")
+                frame = pd.read_parquet(out)
+                patched = frame[frame["code"] == "sh000001"]
+                self.assertEqual(len(patched), 2, "腾讯源补行必须落到 parquet")
+                last = patched.iloc[-1]
+                self.assertEqual(str(last["date"])[:10], "2026-09-11")
+                self.assertAlmostEqual(float(last["close"]), 1.6)
+                self.assertTrue(pd.isna(last["volume"]), "TX 无 volume，补行置 NaN 不冒充")
+            finally:
+                io.DATA_ROOT = old_io_root
+                cs.DATA_ROOT = old_cs_root
+
+
 class SignalQuoteSyncTest(unittest.TestCase):
     def test_signal_collection_refreshes_quote_subset(self):
         import tempfile
