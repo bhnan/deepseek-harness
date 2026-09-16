@@ -23,6 +23,7 @@ DATA_ROOT = Path(__file__).resolve().parent.parent / "data"
 SECTOR_DAILY = DATA_ROOT / "sector" / "sw_daily.parquet"
 SECTOR_INFO = DATA_ROOT / "sector" / "sw_l1_info.json"
 COOLDOWN_FILE = DATA_ROOT / "signals" / "cooldown.json"
+EVENT_STATE_DIR = DATA_ROOT / "signals" / "event_state"   # 事件策略跨日状态（target/cooldown/last_date）
 
 DEFAULT_PAIRING = {"emit_top_k": 3, "cooldown_days": 5,
                    "fatigue_score_min": 0.65, "repair_score_min": 0.55}
@@ -38,6 +39,15 @@ def _sanitize(obj):
         if math.isnan(obj) or math.isinf(obj):
             return None
     return obj
+
+
+def _atomic_write_json(path: Path, obj) -> None:
+    """temp + os.replace 原子写（避免写一半损坏状态文件）。"""
+    import os
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _write_signal_snapshot(trading_date: str, data: dict, data_quality: dict | None = None) -> Path:
@@ -134,7 +144,7 @@ def list_strategies() -> list[dict]:
             "strategy_id": sid,
             "strategy_name": sj.get("strategy_schema", {}).get("identity", {}).get("name", sid) if sj else sid,
             "version": latest,
-            "has_dsl": bool(sj and (sj.get("expression") or sj.get("signal_type") == "factor_ranking")),
+            "has_dsl": bool(sj and (sj.get("expression") or sj.get("signal_type") in ("factor_ranking", "event_driven"))),
             "signal_type": (sj or {}).get("signal_type", "sector_rotation"),
             "enabled": bool(scan_config.get("enabled", True)),
             "definition": sj,
@@ -243,6 +253,22 @@ DSL_METRIC_CN = {
     "drawdown_recovered": lambda a: f"{a.get('window', 1)}日回撤修复",
     "slope_decay": lambda a: f"{a.get('fast', 5)}日斜率 < {a.get('slow', 20)}日斜率（动量衰减）",
     "slope_repair": lambda a: f"{a.get('fast', 5)}日斜率 > {a.get('slow', 20)}日斜率（动量拐头）",
+    # ---- 个股级 metric（事件策略主用例；缺失会导致信号卡规则文本失真）----
+    "return": lambda a: f"{a.get('window', 1)}日收益",
+    "ma_ratio": lambda a: f"收盘/MA{a.get('window', 20)}",
+    "volume_ratio": lambda a: f"{a.get('window', 20)}日量比",
+    "rank": lambda a: f"{a.get('window', 1)}日收益分位",
+    "high_gap": lambda a: f"距{a.get('window', 252)}日高点",
+    "pos_ratio": lambda a: f"{a.get('window', 20)}日收阳占比",
+    "volatility": lambda a: f"{a.get('window', 20)}日波动率",
+    "beta": lambda a: f"{a.get('window', 120)}日β",
+    "resid_momentum": lambda a: f"{a.get('window', 120)}日残差动量",
+    "fscore": lambda a: "FSCORE",
+    "pe_ttm": lambda a: "PE_TTM",
+    "market_cap": lambda a: "总市值(亿)",
+    "roa": lambda a: "ROA",
+    "asset_growth": lambda a: "总资产同比",
+    "notice_date": lambda a: "财报披露",
 }
 DSL_OP_CN = {">=": "≥", "<=": "≤", ">": ">", "<": "<", "==": "=", "!=": "≠"}
 
@@ -261,7 +287,10 @@ def dsl_to_text(expr) -> str:
     metric = expr.get("metric")
     m = DSL_METRIC_CN.get(metric)
     if not m:
-        return f"{metric} ?"
+        # 兜底：保留 op/value（绝不输出 "metric ?" 丢失阈值语义）
+        args = ",".join(f"{k}={v}" for k, v in sorted((expr.get("args") or {}).items()))
+        return (f"{metric}({args or '无参'}) "
+                f"{DSL_OP_CN.get(expr.get('op'), expr.get('op'))} {expr.get('value')}")
     # 布尔指标（slope_decay/slope_repair）的 "== 1" 省略（描述本身即条件）
     if metric in ("slope_decay", "slope_repair") and expr.get("op") == "==" and expr.get("value") == 1:
         return f"{m(expr.get('args') or {})}"
@@ -405,12 +434,13 @@ def run_stock_factor_scan(defn: dict, trading_date: str) -> dict:
         pool_label = "全A股"
     print(f"    [scan] pool={pool_label} ({len(symbols)} stocks), metric={metric}")
 
-    # 只加载最近 ~60 自然日（5日因子足够；避免全量 5200 交易日内存爆炸）
+    # 加载最近 ~420 自然日（≈260 交易日）：覆盖 240 日量比/120 日 beta 等长回看因子；
+    # 全量 5200 交易日仍会内存爆炸，故不取全量。B1 池 499 只 × 420 天 ≈ 数十 MB，可接受。
     from datetime import timedelta
     end = pd.Timestamp(trading_date)
-    start = (end - timedelta(days=60)).strftime("%Y-%m-%d")
+    start = (end - timedelta(days=420)).strftime("%Y-%m-%d")
     try:
-        closes, opens, volumes, covered = labdata.load_universe(
+        closes, opens, volumes, amounts, covered = labdata.load_universe(
             symbols, start=start, end=end.strftime("%Y-%m-%d"), pre_days=0)
     except Exception as e:
         return {"signal_note": f"数据装载失败: {e}", "dsl_status": "error"}
@@ -680,7 +710,9 @@ def _scan_factor_ranking(s: dict, trading_date: str, book: PortfolioBook) -> dic
     if state is None:
         is_scan_day = True
     elif pending_live:
-        is_scan_day = pending.get("signal_date") == trading_date
+        # 在途单（含当日已排队，如管道中途失败后重跑）：不重扫重排，
+        # 直接展示在途候选——避免对同一在途单重复 queue_strategy 报错。
+        is_scan_day = False
     else:
         is_scan_day = rebalance_due(
             pd.Timestamp(trading_date), trading_calendar(), scan_freq
@@ -731,10 +763,267 @@ def _scan_factor_ranking(s: dict, trading_date: str, book: PortfolioBook) -> dic
     return derived
 
 
+def _event_rules_text(event: dict) -> dict:
+    """事件三角色 + 参数 → 信号卡规则文本。
+
+    契合现有呈现（app.jsx 只渲染 fatigue/repair/pairing 三槽）：
+    - fatigue 槽 = 池约束 + 入场事件；repair 槽 = 出场事件；pairing 槽 = 参数行。
+    同时保留结构化键（universe/entry/exit/...）供程序化消费（最小扩展、不破坏看板）。
+    """
+    def _txt(expr):
+        return dsl_to_text(expr) if expr else ""
+    uni_txt = _txt(event.get("universe"))
+    entry_txt = _txt(event.get("entry"))
+    exit_txt = _txt(event.get("exit"))
+    fatigue = " · ".join(p for p in (
+        f"池: {uni_txt}" if uni_txt else None,
+        f"入场: {entry_txt or '无门槛'}") if p)
+    repair = f"出场: {exit_txt}" if exit_txt else "出场: 永不主动卖出"
+    mp = event.get("max_positions")
+    ov = event.get("overflow", "replace_weakest")
+    w = event.get("weakest") or {}
+    w_txt = ""
+    if isinstance(w, dict) and w.get("metric"):
+        args = ",".join(f"{k}={v}" for k, v in sorted((w.get("args") or {}).items()))
+        w_txt = f"{w['metric']}({args or '无参'})"
+    cd = event.get("cooldown_days", 0)
+    pairing = (f"上限 {mp} 只 · 满仓 {('替换最弱 ' + w_txt) if ov == 'replace_weakest' else '不建仓超额'}"
+               f" · 冷却 {cd} 天")
+    out = {
+        "fatigue": fatigue,
+        "repair": repair,
+        "pairing": pairing,
+        # 结构化键（程序化消费；最小扩展）
+        "universe": uni_txt or "不约束",
+        "entry": entry_txt or "无门槛",
+        "exit": exit_txt or "永不主动卖出",
+        "max_positions": mp,
+        "overflow": ov,
+        "weakest": w_txt or "return(window=5)",
+        "cooldown_days": cd,
+    }
+    return out
+
+
+@register_scan("event_driven")
+def _scan_event_driven(s: dict, trading_date: str, book: PortfolioBook) -> dict:
+    """事件/阈值驱动策略：逐日推进状态机，目标清单变化才排队调仓。
+
+    spec docs/001-event-driven-rebalance/spec.md。跨日状态（目标持仓/冷却/推进位点）
+    持久化于 data/signals/event_state/{strategy_id}.json；漏扫交易日逐日补推进。
+    """
+    from datetime import timedelta
+
+    from backtest.data import MarketData
+    from backtest.event_strategy import EventStrategy
+    from tools import labdata
+    from backtest import factor_signal
+
+    defn = s["definition"]
+    event = defn.get("event_signal") or {}
+    if not event:
+        return {"signal_note": "signal_type=event_driven 但缺 event_signal 配置",
+                "dsl_status": "error"}
+
+    utype = defn.get("strategy_schema", {}).get("universe", {}).get("type", "b1_pool")
+    if utype == "all_a_shares":
+        symbols, pool_label = labdata.all_pool(), "全A股"
+    else:
+        symbols, pool_label = labdata.b1_pool(), "B1 池"
+
+    import re as _re
+    if not _re.fullmatch(r"[A-Za-z0-9_.\-]+", str(s["strategy_id"])):
+        return {"signal_note": f"strategy_id 含非法字符，无法持久化事件状态: {s['strategy_id']}",
+                "dsl_status": "error"}
+    state_path = EVENT_STATE_DIR / f"{s['strategy_id']}.json"
+    prev_state: dict = {}
+    if state_path.exists():
+        try:
+            prev_state = json.loads(state_path.read_text(encoding="utf-8"))
+        except Exception as e:
+            # 读损坏绝不静默清零（冷却/目标记忆丢失会引发错位调仓）——显式 error 卡，保留旧文件
+            return {"signal_note": f"事件状态文件损坏（{state_path.name}）：{e}；请人工处理，本日未推进",
+                    "dsl_status": "error"}
+    last_date = prev_state.get("last_date")
+
+    end_ts = pd.Timestamp(trading_date)
+
+    def _max_window(exprs) -> int:
+        """事件配置中最大 window（volume_ratio 需 4×window 行，据此推导回看）。"""
+        mw = 1
+        for e in exprs:
+            if not isinstance(e, dict):
+                continue
+            if "operator" in e:
+                mw = max(mw, _max_window(e.get("conditions") or []))
+            else:
+                w = (e.get("args") or {}).get("window")
+                if isinstance(w, (int, float)) and w > 0:
+                    mw = max(mw, int(w))
+        return mw
+
+    max_window = _max_window([event.get("universe"), event.get("entry"),
+                              event.get("exit"), event.get("weakest")])
+    lookback_trading = max(60, max_window * 4 + 10,
+                           int(event.get("cooldown_days") or 0) + 10)
+    start_ts = (pd.Timestamp(last_date) if last_date else end_ts) - timedelta(
+        days=int(lookback_trading * 1.6) + 10)
+    start = start_ts.strftime("%Y-%m-%d")
+    try:
+        closes, opens, volumes, amounts, covered = labdata.load_universe(
+            symbols, start=start, end=end_ts.strftime("%Y-%m-%d"), pre_days=0)
+        metrics, notice_fields = factor_signal.collect_event_data_requirements(
+            event.get("universe"), event.get("entry"), event.get("exit"))
+        weakest = event.get("weakest")
+        if isinstance(weakest, dict) and isinstance(weakest.get("metric"), str):
+            metrics.add(weakest["metric"])
+        panels = labdata.load_financial_union(covered, start,
+                                              end_ts.strftime("%Y-%m-%d"),
+                                              metrics, notice_fields)
+        try:
+            market = labdata.load_market_closes()
+        except Exception:
+            market = None
+    except Exception as e:
+        return {"signal_note": f"数据装载失败: {e}", "dsl_status": "error"}
+
+    md = MarketData(closes, opens, volumes=volumes, market_closes=market,
+                    pe_ttm_panel=panels.get("pe_ttm_panel"),
+                    fscore_panel=panels.get("fscore_panel"),
+                    fscore_raw=panels.get("fscore_raw"),
+                    factor_raw=panels.get("factor_raw"),
+                    balance_raw=panels.get("balance_raw"),
+                    financials=panels.get("financials"))
+
+    # 恢复跨日状态 → 逐日推进 (last_date, trading_date] → 原子持久化
+    ev = EventStrategy(event, covered)
+    load_warn = None
+    try:
+        ev.load_state(prev_state)
+    except Exception as e:
+        load_warn = f"状态恢复失败已重置: {e}"
+    eval_days = [d for d in closes.index
+                 if (last_date is None or str(d.date()) > str(last_date))
+                 and str(d.date()) <= trading_date]
+    fresh = last_date is None
+    n_before = len(ev.trigger_log)
+    for d in eval_days:
+        ev(md.as_of(d), d)
+    new_triggers = ev.trigger_log[n_before:]
+    n_entry = sum(1 for t in new_triggers if t["action"] == "entry")
+    n_exit = sum(1 for t in new_triggers if t["action"] == "exit")
+    n_repl = sum(1 for t in new_triggers if t["action"] == "replace")
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_json(state_path, ev.dump_state())
+
+    target = list(ev.target)
+
+    def bare(sym: str) -> str:
+        return sym[2:] if sym[:2] in ("sh", "sz", "bj") else sym
+
+    name_map: dict[str, str] = {}
+    spot_path = DATA_ROOT / "market" / trading_date[:10] / "a_spot.json"
+    if spot_path.exists():
+        try:
+            spot = json.loads(spot_path.read_text(encoding="utf-8"))
+            for row in spot.get("data", {}).get("stocks", []):
+                code, name = str(row.get("代码", "")), str(row.get("名称", ""))
+                if code and name:
+                    code = code[2:] if code[:2] in ("sh", "sz", "bj") else code
+                    name_map[code] = name
+        except Exception:
+            pass
+    n = len(target)
+    constituents = ([{"symbol": sym,
+                      "name": name_map.get(bare(sym), bare(sym)),
+                      "weight": round(1.0 / n, 6)} for sym in target] if n else [])
+
+    # 组合排队：区分 live/zombie pending（对齐 _scan_factor_ranking）；空目标 = 清仓单
+    state = _strategy_state(book, s["strategy_id"])
+    pending = state.get("pending_order") if state else None
+    pending_live = bool(pending) and str(pending.get("execution_date", "")) > trading_date
+    queued_note = None
+    if pending_live:
+        current_syms = [r.get("symbol") for r in (pending.get("candidates") or [])]
+        if current_syms != target:
+            queued_note = "在途单待执行，明日按最新目标重排"
+        # else: 在途单即当前目标，无需动作
+    else:
+        # 无 pending 或僵尸单：以已执行持仓为现状重排（僵尸单由 supersede 归档自愈）
+        current_syms = [r.get("symbol") for r in ((state or {}).get("positions") or [])]
+        if current_syms != target:
+            cands = ([{"symbol": sym,
+                       "name": name_map.get(bare(sym), bare(sym)),
+                       "weight": round(1.0 / n, 6)} for sym in target] if n else [])
+            state = book.queue_strategy(
+                strategy_id=s["strategy_id"], signal_date=trading_date,
+                candidates=cands)
+            pd_order = state.get("pending_order")
+            if pd_order:
+                queued_note = (f"目标变化 → 已排队 {pd_order['execution_date']} 开盘执行"
+                               if cands else
+                               f"策略空仓 → 已排队 {pd_order['execution_date']} 清仓")
+    decision_day = str(eval_days[-1].date()) if eval_days else "无（数据未覆盖）"
+    note_parts = []
+    if fresh:
+        note_parts.append("首次扫描（无历史状态）")
+    note_parts.append(f"推进 {len(eval_days)} 个交易日：entry {n_entry}/exit {n_exit}/替换 {n_repl}")
+    note_parts.append(queued_note or "目标未变化，持仓不动")
+    if load_warn:
+        note_parts.append(load_warn)
+    note_parts.append(f"决策日 {decision_day}")
+    derived: dict = {
+        "signal_note": f"事件驱动 · {pool_label} · " + " · ".join(note_parts),
+        "dsl_status": "executed",
+        "constituents": constituents,
+        "dsl_rules": _event_rules_text(event),
+    }
+    chg = _rows_change_pct([{"symbol": sym} for sym in target],
+                           _spot_change_pct_map(trading_date))
+    if chg is not None:
+        derived["change_pct"] = chg
+    curve = _performance_curve(state)
+    if curve:
+        derived["performance_curve"] = curve
+    return derived
+
+
 @register_scan("sector_rotation")
 def _scan_sector_rotation(s: dict, trading_date: str, book: PortfolioBook) -> dict:
     """板块轮动型策略：DSL 疲劳/修复配对扫描。"""
     return run_sector_rotation_scan(s["definition"], trading_date)
+
+
+def _demote_invalid_entries(payload: dict) -> tuple[dict, list[str]]:
+    """写盘前逐策略校验：单个策略 derived 非法 → 降级为 error 条目，不拖垮整份快照。
+
+    兼容性护栏（2026-09-14 事件策略 dsl_rules 结构化键致整份 signals 写盘失败后引入）：
+    schema 演进期间新旧形态并存，任何单策略异常只影响自身（signal_note 保留原因），
+    其余策略正常落盘。scanned_count 语义不变（参与扫描的策略数）。
+    返回 (修正后 payload, 被降级策略 id 清单)。
+    """
+    import jsonschema
+
+    from .io import validate
+
+    demoted = []
+    fixed = []
+    for entry in payload.get("strategies", []):
+        try:
+            validate("signals", {"status": "scanned", "scanned_count": 1,
+                                 "strategies": [entry]})
+            fixed.append(entry)
+        except jsonschema.ValidationError as e:
+            demoted.append(entry.get("strategy_id", "?"))
+            fixed.append({
+                "strategy_id": entry.get("strategy_id", "?"),
+                "strategy_name": entry.get("strategy_name", "?"),
+                "derived": {
+                    "signal_note": f"DSL 扫描失败（写盘校验拒绝，已隔离）: {e.message}",
+                    "dsl_status": "error",
+                },
+            })
+    return {**payload, "strategies": fixed}, demoted
 
 
 def collect_signals(trading_date: str) -> Path:
@@ -771,10 +1060,15 @@ def collect_signals(trading_date: str) -> Path:
     # 全量消毒 NaN/Inf → None，确保 JSON 序列化不会因 allow_nan=False 崩溃
     payload = _sanitize({"status": "scanned", "scanned_count": scanned,
                          "strategies": strategies})
+    # 兼容性护栏：逐策略校验，非法条目降级为 error，不拖垮整份快照
+    payload, demoted = _demote_invalid_entries(payload)
+    quality_note = "v4：策略信号在收盘后排队，组合账本于下一交易日开盘结算并按收盘价估值"
+    if demoted:
+        quality_note += f"；{len(demoted)} 个策略写盘校验未通过已隔离: {', '.join(demoted)}"
     return _write_signal_snapshot(
         trading_date,
         payload,
-        data_quality={"note": "v4：策略信号在收盘后排队，组合账本于下一交易日开盘结算并按收盘价估值"},
+        data_quality={"note": quality_note},
     )
 
 

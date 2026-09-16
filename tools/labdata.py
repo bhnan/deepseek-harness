@@ -190,25 +190,27 @@ def load_stock_frame(symbol: str, low_memory: bool = False) -> pd.DataFrame | No
     df["date"] = pd.to_datetime(df["date"])
     df = df.set_index("date").sort_index()
     if low_memory:
-        cols = [c for c in ("close", "open", "volume") if c in df.columns]
+        cols = [c for c in ("close", "open", "volume", "amount") if c in df.columns]
         df = df[cols].astype("float32")
     return df
 
 
 def load_universe(symbols: list[str], start: str | None = None, end: str | None = None,
-                  pre_days: int = 420) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None, list[str]]:
-    """装载个股 closes/opens/volumes 宽表（float32 低内存）。
+                  pre_days: int = 420) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None,
+                                                pd.DataFrame | None, list[str]]:
+    """装载个股 closes/opens/volumes/amounts 宽表（float32 低内存）。
 
     pre_days: 预热自然日回溯（因子 lookback 需要），默认 420 ≈ 260 交易日。
-    返回 (closes, opens, volumes, covered)；无任何数据抛 DataError。
+    返回 (closes, opens, volumes, amounts, covered)；无任何数据抛 DataError。
     """
     closes: dict[str, pd.Series] = {}
     opens: dict[str, pd.Series] = {}
     vols: dict[str, pd.Series] = {}
+    amts: dict[str, pd.Series] = {}
     start_ts = pd.Timestamp(start) - pd.Timedelta(days=pre_days) if start else None
     end_ts = pd.Timestamp(end) if end else None
     for sym in symbols:
-        df = load_stock_frame(sym, low_memory=True)  # 只留 close/open/volume + float32
+        df = load_stock_frame(sym, low_memory=True)  # 只留 close/open/volume/amount + float32
         if df is None:
             continue
         if start_ts is not None:
@@ -222,14 +224,17 @@ def load_universe(symbols: list[str], start: str | None = None, end: str | None 
             opens[sym] = df["open"]
         if "volume" in df.columns:
             vols[sym] = df["volume"]
+        if "amount" in df.columns:
+            amts[sym] = df["amount"]
         df = None  # 释放单只副本
     if not closes:
         raise DataError("universe_no_data")
     c = pd.DataFrame(closes).sort_index()
     o = pd.DataFrame(opens).sort_index() if opens else c.copy()
     v = pd.DataFrame(vols).sort_index() if vols else None
+    a = pd.DataFrame(amts).sort_index() if amts else None
     covered = [s for s in c.columns if not c[s].dropna().empty]
-    return c, o, v, covered
+    return c, o, v, a, covered
 
 
 def load_market_closes(code: str = "sh000905") -> pd.DataFrame:

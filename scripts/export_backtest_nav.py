@@ -126,7 +126,7 @@ def export_one(strategy_id: str) -> dict:
 
     factor = {"metric": fs.get("metric"), "args": fs.get("args", {})}
     filt = fs.get("filter") or None
-    closes, opens, volumes, covered = labdata.load_universe(symbols, start, end)
+    closes, opens, volumes, amounts, covered = labdata.load_universe(symbols, start, end)
     market = labdata.load_market_closes(benchmark)
     needed, notice_fields = factor_signal.collect_data_requirements(factor["metric"], filt)
     panels = labdata.load_financial_union(covered, start, end, needed, notice_fields)

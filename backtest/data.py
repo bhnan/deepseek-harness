@@ -18,6 +18,7 @@ class AsOfView:
                  sector_closes: pd.DataFrame | None = None,
                  sector_amounts: pd.DataFrame | None = None,
                  volumes: pd.DataFrame | None = None,
+                 amounts: pd.DataFrame | None = None,
                  market_closes: pd.DataFrame | None = None,
                  pe_ttm_panel: pd.DataFrame | None = None,
                  fscore_panel: pd.DataFrame | None = None,
@@ -32,6 +33,7 @@ class AsOfView:
         self._sector_closes = sector_closes[sector_closes.index <= day] if sector_closes is not None else None
         self._sector_amounts = sector_amounts[sector_amounts.index <= day] if sector_amounts is not None else None
         self._volumes = volumes[volumes.index <= day] if volumes is not None else None
+        self._amounts = amounts[amounts.index <= day] if amounts is not None else None
         self._market_closes = market_closes[market_closes.index <= day] if market_closes is not None else None
         self._pe_ttm_panel = pe_ttm_panel
         if pe_ttm_panel is not None:
@@ -49,6 +51,18 @@ class AsOfView:
             return None
         self._log.append(("volumes", self._day, self._day))
         return self._volumes
+
+    def opens(self) -> pd.DataFrame | None:
+        """index ≤ day 的开盘价（date × symbol）；未装载返回 None。"""
+        self._log.append(("opens", self._day, self._day))
+        return self._opens
+
+    def amounts(self) -> pd.DataFrame | None:
+        """index ≤ day 的成交额（date × symbol，元）；未装载返回 None。"""
+        if self._amounts is None:
+            return None
+        self._log.append(("amounts", self._day, self._day))
+        return self._amounts
 
     def market_prices(self) -> pd.DataFrame | None:
         """index ≤ day 的市场/基准收盘（date × code）；未装载返回 None。"""
@@ -166,6 +180,7 @@ class MarketData:
                  sector_closes: pd.DataFrame | None = None,
                  sector_amounts: pd.DataFrame | None = None,
                  volumes: pd.DataFrame | None = None,
+                 amounts: pd.DataFrame | None = None,
                  market_closes: pd.DataFrame | None = None,
                  pe_ttm_panel: pd.DataFrame | None = None,
                  fscore_panel: pd.DataFrame | None = None,
@@ -178,6 +193,7 @@ class MarketData:
         self.sector_closes = sector_closes.sort_index() if sector_closes is not None else None
         self.sector_amounts = sector_amounts.sort_index() if sector_amounts is not None else None
         self.volumes = volumes.sort_index() if volumes is not None else None
+        self.amounts = amounts.sort_index() if amounts is not None else None
         self.market_closes = market_closes.sort_index() if market_closes is not None else None
         self.pe_ttm_panel = pe_ttm_panel.sort_index() if pe_ttm_panel is not None else None
         self.fscore_panel = fscore_panel.sort_index() if fscore_panel is not None else None
@@ -189,7 +205,7 @@ class MarketData:
     def as_of(self, day: pd.Timestamp) -> AsOfView:
         return AsOfView(day, self.closes, self.opens, self.financials, self._log,
                         self.sector_closes, self.sector_amounts,
-                        self.volumes, self.market_closes,
+                        self.volumes, self.amounts, self.market_closes,
                         self.pe_ttm_panel, self.fscore_panel,
                         self.fscore_raw, self.factor_raw, self.balance_raw)
 

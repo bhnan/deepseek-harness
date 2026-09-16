@@ -24,7 +24,8 @@ ALLOWED_METRICS = {"return", "ma_ratio", "rank", "notice_date",
                    "volatility", "high_gap", "pos_ratio", "volume_ratio",
                    "beta", "resid_momentum",
                    "pe_ttm", "fscore",
-                    "roa", "market_cap", "asset_growth"}
+                    "roa", "market_cap", "asset_growth",
+                   "overnight_return", "amihud", "acf", "scc", "tcc"}
 ALLOWED_OPS = {">", "<", ">=", "<=", "==", "!=", "cross_above", "cross_below"}
 
 
@@ -147,6 +148,97 @@ def _leaf_value(expression: dict, view, symbol: str, universe: list[str]) -> flo
         recent = float(v.iloc[-window:].mean())
         base = float(v.iloc[-window * 4:].mean())
         return recent / base if base else float("nan")
+    if metric == "overnight_return":
+        # MIF 隔夜因子（idea_037）：近 window 日隔夜收益均值 open[t]/close[t-1]-1
+        opens = view.opens()
+        if opens is None or symbol not in opens.columns:
+            return float("nan")
+        o = opens[symbol].dropna()
+        idx = series.index.intersection(o.index)
+        if len(idx) < window + 1:
+            return float("nan")
+        prev = series.loc[idx].shift(1).replace(0.0, float("nan"))
+        ovn = (o.loc[idx] / prev - 1.0).dropna()
+        if len(ovn) < 1:
+            return float("nan")
+        return float(ovn.iloc[-window:].mean())
+    if metric == "amihud":
+        # Amihud 非流动性（idea_040 经典版）：近 window 日均 |收益| / 成交额
+        amounts = view.amounts()
+        if amounts is None or symbol not in amounts.columns:
+            return float("nan")
+        a = amounts[symbol].dropna()
+        idx = series.index.intersection(a.index)
+        if len(idx) < window + 1:
+            return float("nan")
+        ret = series.loc[idx].pct_change()
+        pair = pd.concat([ret, a.loc[idx]], axis=1).dropna()
+        if len(pair) < 2:
+            return float("nan")
+        illiq = pair.iloc[:, 0].abs() / pair.iloc[:, 1].replace(0.0, float("nan"))
+        return float(illiq.iloc[-window:].mean())
+    if metric == "acf":
+        # 均线收敛因子（idea_039）：多窗口均线比的离散度（低 = 均线缠绕/收敛）
+        wins = [int(w) for w in (args.get("windows") or [5, 10, 20, 40, 60, 120])]
+        wins = [w for w in wins if w > 0]
+        if not wins:
+            return float("nan")
+        ratios = []
+        for w in wins:
+            if len(series) < w:
+                return float("nan")
+            ma = float(series.iloc[-w:].mean())
+            if ma:
+                ratios.append(float(series.iloc[-1] / ma - 1.0))
+        if len(ratios) < 2:
+            return float("nan")
+        mean_r = sum(ratios) / len(ratios)
+        var_r = sum((r - mean_r) ** 2 for r in ratios) / len(ratios)
+        return float(var_r ** 0.5)
+    if metric in ("scc", "tcc"):
+        # 网络中心度（idea_038）：池内滚动收益相关矩阵 → 系统性共动度 scc / 相关加权共动 tcc
+        # scc(s) = mean corr(s, j)（排除自身）；tcc(s) = Σ corr(s,j)*scc(j)/n（与高共动股的相关度加权）
+        # mode="market"（降维版，全市场可计算）：scc = 与池等权指数收益的相关（O(n×window)）
+        if args.get("mode") == "market" and metric == "scc":
+            # 降维版：与池等权指数收益的相关（corrwith 向量化 + view 级缓存）
+            cache = getattr(view, "_comove_cache", None)
+            if cache is None:
+                cache = {}
+                try:
+                    view._comove_cache = cache
+                except Exception:
+                    pass
+            key = ("comove_mkt", window)
+            if key not in cache:
+                rets_all = closes.pct_change().iloc[-window:]
+                mkt = rets_all.mean(axis=1)
+                cache[key] = rets_all.corrwith(mkt)
+            val = cache[key].get(symbol, float("nan"))
+            return float(val) if val == val else float("nan")
+        pool = list((universe or list(closes.columns)))
+        if len(pool) < 3:
+            return float("nan")
+        cache = getattr(view, "_comove_cache", None)
+        if cache is None:
+            cache = {}
+            try:
+                view._comove_cache = cache
+            except Exception:
+                pass
+        key = ("comove", window)
+        if key not in cache:
+            rets = closes[pool].pct_change().iloc[-window:]
+            cors = rets.corr().fillna(0.0)
+            n = len(cors)
+            if n < 3:
+                cache[key] = {"scc": pd.Series(float("nan"), index=cors.index),
+                              "tcc": pd.Series(float("nan"), index=cors.index)}
+            else:
+                scc_s = (cors.sum(axis=1) - 1.0) / (n - 1)
+                tcc_s = (cors @ scc_s - scc_s) / (n - 1)   # 排除自身项，向量化
+                cache[key] = {"scc": scc_s, "tcc": tcc_s}
+        val = cache[key][metric].get(symbol, float("nan"))
+        return float(val) if val == val else float("nan")
     if metric in ("beta", "resid_momentum"):
         mkt = view.market_prices()
         if mkt is None or mkt.empty:

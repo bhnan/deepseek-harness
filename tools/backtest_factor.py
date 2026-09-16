@@ -23,7 +23,7 @@ from backtest.dsl import DSLValidationError, validate
 from backtest.engine import BacktestEngine
 from backtest import factor_signal
 
-REBALANCE = ("daily", "weekly", "monthly")
+REBALANCE = ("daily", "weekly", "monthly", "quarterly")
 ORDERS = ("desc", "asc")
 
 
@@ -36,8 +36,10 @@ def _rebalance_days(days: pd.DatetimeIndex, rebalance: str) -> set:
         if rebalance == "weekly":
             iso = d.isocalendar()
             k = (iso[0], iso[1])
-        else:
+        elif rebalance == "monthly":
             k = (d.year, d.month)
+        else:  # quarterly：取每季度最后一个交易日
+            k = (d.year, (d.month - 1) // 3 + 1)
         keys[k] = d
     return set(keys.values())
 
@@ -66,11 +68,15 @@ def _save(payload: dict, result, experiment_id: str) -> dict:
                                 capture_output=True, text=True, timeout=10).stdout.strip() or "local"
     except Exception:
         commit = "local"
-    resolved = {"factor": payload["factor"], "rebalance": payload["rebalance"],
-                "top_n": payload["top_n"], "order": payload["order"],
-                "universe": payload["universe"], "pos_filter": payload["pos_filter"],
-                "filter": payload["filter"], "period": payload["period"],
-                "benchmark": payload["benchmark"]}
+    resolved = {}
+    if "event" in payload:          # 事件驱动模式：记录 event 配置，无 factor 组
+        resolved["event"] = payload["event"]
+    else:
+        resolved.update({"factor": payload["factor"], "rebalance": payload["rebalance"],
+                         "top_n": payload["top_n"], "order": payload["order"],
+                         "pos_filter": payload["pos_filter"], "filter": payload["filter"]})
+    resolved.update({"universe": payload["universe"], "period": payload["period"],
+                     "benchmark": payload["benchmark"]})
     for k in ("required_fields", "quantiles", "in_sample_end",
               "industry_mode", "ic_horizons"):
         if payload.get(k) is not None:
@@ -100,7 +106,7 @@ def _save(payload: dict, result, experiment_id: str) -> dict:
     }
     # iter2 输出丰富化：扩展字段（全可选）写入 run JSON 根（schema 已放行）
     for k in ("holdings_history", "monthly_returns", "quantile_groups", "turnover",
-              "timings", "warnings"):
+              "timings", "warnings", "trigger_log", "required_fields"):
         if payload.get(k) is not None:
             run[k] = payload[k]
     # diagnostics 键冲突（布尔参数 vs object 输出）：仅当输出为 dict 时写入根
@@ -280,6 +286,156 @@ def _run_template(data: MarketData, covered: list[str], start: str, end: str,
     return payload, result
 
 
+def _run_event_template(data: MarketData, covered: list[str], start: str, end: str,
+                        event: dict, benchmark: str,
+                        in_sample_end: str | None = None) -> tuple[dict, object]:
+    """事件驱动模板核心（数据已装载，可测试注入）。返回 (payload, engine_result)。
+
+    run JSON 复用现有顶层字段，新增 ``event``（配置回显）+ ``trigger_log``（触发审计）。
+    holdings_history 仅记录目标变化的触发日（稀疏）；换手口径 = 单边变化率（与日历模式一致）。
+    """
+    import time as _t
+    from backtest.event_strategy import EventStrategy
+
+    idx = data.closes.index
+    days = idx[(idx >= pd.Timestamp(start)) & (idx <= pd.Timestamp(end))]
+    if len(days) < 3:
+        raise DataError(f"period_no_data: {start}~{end} 仅 {len(days)} 个交易日")
+    ev = EventStrategy(event, covered)
+    state: dict = {"prev": [], "history": [], "trigger_days": 0}
+    factor_s = 0.0
+
+    def strategy(view, day):
+        nonlocal factor_s
+        t0 = _t.perf_counter()
+        cur = ev(view, day)
+        factor_s += _t.perf_counter() - t0
+        if list(cur) != state["prev"]:
+            turnover = _one_way_turnover(state["prev"], list(cur))
+            n = max(len(state["prev"]), len(cur))
+            state["history"].append({
+                "date": str(pd.Timestamp(day).date()),
+                "symbols": [{"symbol": s, "weight": round(1.0 / n, 6)} for s in cur] if n else [],
+                "turnover": round(turnover, 6),
+                "cost_est": round(turnover * FEES_TOTAL, 8),
+            })
+            state["trigger_days"] += 1
+            state["prev"] = list(cur)
+        return cur
+
+    t0 = _t.perf_counter()
+    engine = BacktestEngine(data)
+    result = engine.run(strategy, days[0], days[-1])
+    backtest_s = _t.perf_counter() - t0
+    mkt = data.market_closes
+    if mkt is None or mkt.empty:
+        raise DataError(f"benchmark_not_found: {benchmark}")
+    bench_full = mkt[(mkt.index >= days[0]) & (mkt.index <= days[-1])].iloc[:, 0]
+    bench = bench_full / bench_full.iloc[0]
+    summary = stats.summarize(result.equity, bench, in_sample_end)
+    warnings_ev: list[str] = []
+    if ev.empty_pool_days:
+        n_empty = len(ev.empty_pool_days)
+        shown = ", ".join(ev.empty_pool_days[:5]) + ("..." if n_empty > 5 else "")
+        warnings_ev.append(f"universe 空池: {n_empty} 个交易日无股票通过（{shown}）；"
+                           f"请核对 universe 表达式与数据覆盖")
+    tos = [h["turnover"] for h in state["history"]]
+    annual_turnover = None
+    if tos and len(days):
+        years = max(len(days) / 252.0, 1e-9)
+        annual_turnover = round(sum(tos) / len(tos) * (len(tos) / years), 4)
+    payload = {
+        "event": event,
+        "universe": {"type": "template", "size": len(covered)},
+        "period": {"start": str(days[0].date()), "end": str(days[-1].date()),
+                   "trading_days": int(len(days))},
+        "benchmark": benchmark,
+        "in_sample_end": in_sample_end,
+        "metrics": summary,
+        "guardrails": result.guardrails,
+        "latest_holdings": list(ev.target),
+        "warnings": warnings_ev,
+        "holdings_history": state["history"],
+        "monthly_returns": _monthly_returns(result.equity, bench),
+        "turnover": {"annual_turnover": annual_turnover,
+                     "avg_cost_drag": (round(sum(h["cost_est"] for h in state["history"]) / len(state["history"]), 8)
+                                       if state["history"] else None)},
+        "timings": {"load_s": None, "factor_s": round(factor_s, 3),
+                    "backtest_s": round(backtest_s, 3)},
+        "trigger_log": ev.trigger_log,
+    }
+    req_metrics, _ = factor_signal.collect_event_data_requirements(
+        event.get("universe"), event.get("entry"), event.get("exit"))
+    weakest = event.get("weakest")
+    if isinstance(weakest, dict) and isinstance(weakest.get("metric"), str):
+        req_metrics.add(weakest["metric"])
+    payload["required_fields"] = sorted(req_metrics) if req_metrics else None
+    return payload, result
+
+
+def run_event_backtest(event, universe: str = "b1", start: str | None = None,
+                       end: str | None = None, in_sample_end: str | None = None,
+                       benchmark: str = "sh000905", save: bool = False,
+                       experiment_id: str = "adhoc") -> dict:
+    """事件/阈值驱动回测主入口（spec docs/001-event-driven-rebalance/spec.md）。
+
+    与 run_backtest 并行走线：event = {universe, entry, exit, max_positions,
+    overflow, weakest, cooldown_days}；产物字段兼容现有 run JSON。
+    """
+    from backtest.event_strategy import EventStrategy, EventStrategyError
+
+    try:
+        event = json.loads(event) if isinstance(event, str) else event
+    except json.JSONDecodeError as e:
+        raise ParamError(f"bad_json: {e}") from e
+    if not isinstance(event, dict):
+        raise ParamError("event 必须是对象 {universe,entry,exit,max_positions,overflow,weakest,cooldown_days}")
+    try:
+        EventStrategy(event, [])   # 配置校验（表达式/参数合法性），symbols 空即可
+    except EventStrategyError as e:
+        raise ParamError(f"bad_event: {e}") from e
+
+    if universe == "b1":
+        symbols = labdata.b1_pool()
+    else:
+        symbols = [to_symbol(s) for s in universe.split(",") if s.strip()]
+    if not symbols:
+        raise ParamError("empty_symbols")
+    if not end:
+        end = latest()
+    if not end:
+        raise DataError("no_data")
+    if not start:
+        start = (pd.Timestamp(end) - pd.DateOffset(years=1)).strftime("%Y-%m-%d")
+    # ---- 装载 + 核心 ----
+    t_load = time.perf_counter()
+    closes, opens, volumes, amounts, covered = labdata.load_universe(symbols, start, end)
+    market = labdata.load_market_closes(benchmark)
+    metrics, notice_fields = factor_signal.collect_event_data_requirements(
+        event.get("universe"), event.get("entry"), event.get("exit"))
+    weakest = event.get("weakest")
+    if isinstance(weakest, dict) and isinstance(weakest.get("metric"), str):
+        metrics.add(weakest["metric"])
+    panels = labdata.load_financial_union(covered, start, end, metrics, notice_fields)
+    data = MarketData(closes, opens, volumes=volumes, amounts=amounts, market_closes=market,
+                      pe_ttm_panel=panels.get("pe_ttm_panel"),
+                      fscore_panel=panels.get("fscore_panel"),
+                      fscore_raw=panels.get("fscore_raw"),
+                      factor_raw=panels.get("factor_raw"),
+                      balance_raw=panels.get("balance_raw"),
+                      financials=panels.get("financials"))
+    load_s = time.perf_counter() - t_load
+    payload, result = _run_event_template(data, covered, start, end, event,
+                                          benchmark, in_sample_end)
+    payload["timings"]["load_s"] = round(load_s, 3)
+    payload["universe"] = {"type": "b1" if universe == "b1" else "list",
+                           "size": len(covered)}
+    payload["required_fields"] = sorted(metrics) if metrics else None
+    if save:
+        payload["saved"] = _save(payload, result, experiment_id)
+    return payload
+
+
 def _quantile_groups(data: MarketData, covered: list[str], days, reb_days: set,
                      factor: dict, n: int, bench: pd.Series) -> tuple[dict, list[str]]:
     """因子分位组回测：每个调仓日按因子值分 n 组（等权持有组内全部），每组独立跑引擎。
@@ -397,7 +553,7 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
         start = (pd.Timestamp(end) - pd.DateOffset(years=1)).strftime("%Y-%m-%d")
     # ---- 装载 + 核心 ----
     t_load = time.perf_counter()
-    closes, opens, volumes, covered = labdata.load_universe(symbols, start, end)
+    closes, opens, volumes, amounts, covered = labdata.load_universe(symbols, start, end)
     market = labdata.load_market_closes(benchmark)
     # iter2 细粒度按需取数：factor ∪ filter ∪ required_fields 决定装载哪些面板/列
     metrics, notice_fields = factor_signal.collect_data_requirements(
@@ -413,7 +569,7 @@ def run_backtest(factor, rebalance: str = "monthly", top_n: int = 5, order: str 
                 rf.get("metric", ""), None)
             metrics |= rf_metrics
     panels = labdata.load_financial_union(covered, start, end, metrics, notice_fields)
-    data = MarketData(closes, opens, volumes=volumes, market_closes=market,
+    data = MarketData(closes, opens, volumes=volumes, amounts=amounts, market_closes=market,
                       pe_ttm_panel=panels.get("pe_ttm_panel"),
                       fscore_panel=panels.get("fscore_panel"),
                       fscore_raw=panels.get("fscore_raw"),
