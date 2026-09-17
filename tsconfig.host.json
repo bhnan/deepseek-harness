@@ -98,6 +98,8 @@
     "apps/web/tests/pwsh-terminal.e2e.ts",
     "apps/web/tests/workflow-run.e2e.ts",
     "apps/web/stress-tests/reasoning-chunks.stress.ts",
+    "apps/mobile-gateway/src/**/*.ts",
+    "apps/mobile-gateway/tests/**/*.ts",
     "apps/cli/tests/**/*.ts",
     "packages/*/*/tests/**/*.ts",
     "scripts/**/*.ts",
