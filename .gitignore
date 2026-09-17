@@ -41,3 +41,8 @@ apps/web/dist/
 worktrees/
 .agents/worktrees/
 .typert-*/
+
+# Taro Mini Program build output.
+apps/mobile-workbench/dist/
+# SWC plugin cache materialized by the Taro build.
+apps/mobile-workbench/.swc/

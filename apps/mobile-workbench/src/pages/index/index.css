@@ -1,0 +1,410 @@
+/** Workbench page styles, mirroring the accepted prototype's layout regions. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: #f6f8f7;
+}
+
+.header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 88rpx;
+  padding: 0 24rpx;
+  background: #ffffff;
+  border-bottom: 1rpx solid #e5e7eb;
+}
+
+.header-menu {
+  width: 80rpx;
+  font-size: 40rpx;
+  color: #1f2937;
+}
+
+.header-title {
+  flex: 1;
+  text-align: center;
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.header-spacer {
+  width: 80rpx;
+}
+
+.body {
+  flex: 1;
+  padding: 24rpx;
+  box-sizing: border-box;
+}
+
+.card {
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 28rpx;
+}
+
+.card-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 120rpx 40rpx;
+}
+
+.placeholder-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  margin-bottom: 16rpx;
+}
+
+.placeholder-text {
+  font-size: 26rpx;
+  color: #6b7280;
+  text-align: center;
+}
+
+.card-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.card-title {
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.card-link {
+  color: #9ca3af;
+}
+
+.assets-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-top: 20rpx;
+}
+
+.assets-label {
+  display: block;
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+.assets-value {
+  display: block;
+  font-size: 48rpx;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.assets-right {
+  text-align: right;
+}
+
+.assets-gain {
+  display: block;
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #059669;
+}
+
+.chart-block {
+  margin-top: 28rpx;
+}
+
+.section-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  margin-bottom: 16rpx;
+}
+
+.holdings {
+  margin-top: 28rpx;
+}
+
+.holding-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 16rpx 0;
+  border-top: 1rpx solid #e5e7eb;
+}
+
+.holding-name {
+  flex: 2;
+  font-size: 26rpx;
+}
+
+.holding-price {
+  flex: 1;
+  text-align: right;
+  font-size: 26rpx;
+}
+
+.holding-change {
+  flex: 1;
+  text-align: right;
+  font-size: 26rpx;
+  color: #dc2626;
+}
+
+.synthetic-note {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 22rpx;
+  color: #9ca3af;
+}
+
+.bottom-region {
+  background: #ffffff;
+  border-top: 1rpx solid #e5e7eb;
+}
+
+.composer {
+  padding: 16rpx 24rpx 8rpx;
+}
+
+.composer-session {
+  display: block;
+  font-size: 22rpx;
+  color: #6b7280;
+  background: #f3f4f6;
+  border-radius: 12rpx;
+  padding: 8rpx 16rpx;
+  margin-bottom: 12rpx;
+}
+
+.composer-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.composer-input {
+  flex: 1;
+  height: 72rpx;
+  background: #f3f4f6;
+  border-radius: 36rpx;
+  padding: 0 28rpx;
+  font-size: 28rpx;
+}
+
+.composer-send {
+  margin-left: 16rpx;
+  width: 112rpx;
+  height: 72rpx;
+  border-radius: 36rpx;
+  background: #1f2937;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.composer-send-disabled {
+  background: #d1d5db;
+}
+
+.composer-send-text {
+  color: #ffffff;
+  font-size: 26rpx;
+}
+
+.tabbar {
+  display: flex;
+  flex-direction: row;
+  padding: 8rpx 0 16rpx;
+}
+
+.tab {
+  flex: 1;
+  align-items: center;
+  text-align: center;
+}
+
+.tab-label {
+  font-size: 26rpx;
+  color: #6b7280;
+}
+
+.tab-active .tab-label {
+  color: #059669;
+  font-weight: 600;
+}
+
+.chat-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 190rpx;
+  height: 55vh;
+  background: #ffffff;
+  border-radius: 32rpx 32rpx 0 0;
+  box-shadow: 0 -8rpx 24rpx rgba(0, 0, 0, 0.08);
+  display: flex;
+  flex-direction: column;
+  z-index: 30;
+}
+
+.chat-sheet-full {
+  height: calc(100vh - 190rpx);
+  top: 0;
+}
+
+.chat-sheet-head {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 20rpx 28rpx;
+  border-bottom: 1rpx solid #e5e7eb;
+}
+
+.chat-sheet-title {
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.chat-sheet-actions {
+  display: flex;
+  flex-direction: row;
+}
+
+.chat-sheet-action {
+  margin-left: 24rpx;
+  font-size: 24rpx;
+  color: #059669;
+}
+
+.chat-history {
+  flex: 1;
+  padding: 20rpx 28rpx;
+  box-sizing: border-box;
+}
+
+.chat-empty {
+  font-size: 24rpx;
+  color: #9ca3af;
+}
+
+.bubble {
+  max-width: 80%;
+  margin-bottom: 16rpx;
+  padding: 16rpx 22rpx;
+  border-radius: 20rpx;
+  font-size: 26rpx;
+}
+
+.bubble-user {
+  background: #d1fae5;
+  margin-left: auto;
+}
+
+.bubble-assistant {
+  background: #f3f4f6;
+  margin-right: auto;
+}
+
+.bubble-text {
+  font-size: 26rpx;
+}
+
+.drawer-mask {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 40;
+}
+
+.drawer-panel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 78%;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  padding: 32rpx 24rpx;
+  box-sizing: border-box;
+}
+
+.drawer-head {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.drawer-title {
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.drawer-close {
+  font-size: 32rpx;
+  color: #6b7280;
+}
+
+.drawer-new {
+  margin: 24rpx 0;
+  height: 88rpx;
+  border-radius: 20rpx;
+  background: #d1fae5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.drawer-new-text {
+  color: #059669;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.drawer-scroll {
+  flex: 1;
+}
+
+.drawer-group {
+  margin-bottom: 24rpx;
+}
+
+.drawer-group-title {
+  display: block;
+  font-size: 24rpx;
+  color: #6b7280;
+  margin: 16rpx 0 8rpx;
+}
+
+.drawer-item {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20rpx 16rpx;
+  border-radius: 16rpx;
+}
+
+.drawer-item-active {
+  background: #ecfdf5;
+}
+
+.drawer-item-title {
+  font-size: 28rpx;
+}
+
+.drawer-item-check {
+  color: #059669;
+  font-weight: 700;
+}
+
+.drawer-empty {
+  font-size: 24rpx;
+  color: #9ca3af;
+}

@@ -48,6 +48,17 @@ allowBuilds:
   # The Python runtime deploy includes the reviewed workspace postinstall that
   # restores the executable bit on node-pty's macOS spawn helper.
   '@deepseek-ai/dsh-subprocess-local@file:packages/subprocess/subprocess-local': true
+  # Taro Mini Program toolchain (apps/mobile-workbench): native bindings and the
+  # CLI's install script are required for the weapp build; @parcel/watcher and
+  # @swc/core ship prebuilt platform binaries whose install script completes
+  # their native resolution.
+  '@tarojs/cli': true
+  '@tarojs/binding': true
+  '@parcel/watcher': true
+  '@swc/core': true
+  # Advertising-only postinstalls pulled in by the Taro toolchain; denied no-ops.
+  core-js: false
+  core-js-pure: false
 
 minimumReleaseAgeExclude:
   # Fresh pi-ai releases carry the model catalog updates that are the whole

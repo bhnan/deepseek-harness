@@ -1,0 +1,13 @@
+/** Global styles: phone-frame palette shared by the workbench page. */
+
+page {
+  --dsh-green: #10b981;
+  --dsh-green-dark: #059669;
+  --dsh-ink: #1f2937;
+  --dsh-muted: #6b7280;
+  --dsh-line: #e5e7eb;
+  --dsh-bg: #f6f8f7;
+  background: var(--dsh-bg);
+  color: var(--dsh-ink);
+  font-size: 28rpx;
+}

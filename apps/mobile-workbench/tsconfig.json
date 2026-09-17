@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "lib": ["es2024", "dom"],
+    "types": ["node"],
+    "paths": {}
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "config/**/*.ts"]
+}
