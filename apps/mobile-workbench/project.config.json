@@ -2,6 +2,7 @@
   "miniprogramRoot": "dist/",
   "projectname": "mobile-workbench",
   "appid": "touristappid",
+  "libVersion": "2.33.0",
   "setting": {
     "urlCheck": true,
     "es6": false,
@@ -24,7 +25,8 @@
       "ignore": [],
       "disablePlugins": [],
       "outputPath": ""
-    }
+    },
+    "minifyWXML": true
   },
   "compileType": "miniprogram",
   "condition": {}
