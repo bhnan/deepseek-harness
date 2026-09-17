@@ -3,11 +3,14 @@
 import { Input, ScrollView, Text, View } from '@tarojs/components'
 import type { ReactElement } from 'react'
 import type { ChatMessage } from '../state/workbench.ts'
+import { PlaneIcon } from './icons.tsx'
 
 /** Composer inputs. */
 export interface ComposerProps {
   /** Draft text shown in the input. */
   readonly draft: string
+  /** Placeholder copy for the selected dashboard. */
+  readonly placeholder: string
   /** Selected session title for the context label; undefined when nothing is selected. */
   readonly selectedSessionTitle: string | undefined
   /** Whether the conversation sheet is expanded over the dashboard. */
@@ -45,22 +48,30 @@ export function Composer(props: ComposerProps): ReactElement {
           <ScrollView scrollY className='chat-history' scrollTop={props.messages.length * 10_000}>
             {props.messages.length === 0 ? <Text className='chat-empty'>还没有消息,发第一条试试</Text> : null}
             {props.messages.map(message => (
-              <View key={message.id} className={message.role === 'user' ? 'bubble bubble-user' : 'bubble bubble-assistant'}>
-                <Text className='bubble-text'>{message.text}{message.streaming === true ? '▍' : ''}</Text>
+              <View key={message.id} className={message.role === 'user' ? 'bubble-row bubble-row-user' : 'bubble-row bubble-row-assistant'}>
+                {message.role === 'assistant' ? (
+                  <View className='assistant-avatar'><Text className='assistant-avatar-text'>助</Text></View>
+                ) : null}
+                <View className={message.role === 'user' ? 'bubble bubble-user' : 'bubble bubble-assistant'}>
+                  <Text className='bubble-text'>{message.text}{message.streaming === true ? '▍' : ''}</Text>
+                </View>
               </View>
             ))}
           </ScrollView>
         </View>
       ) : null}
       <View className='composer'>
-        <Text className='composer-session' onClick={props.onToggleChat}>
-          {props.selectedSessionTitle === undefined ? '会话:未选择(点按抽屉选择)' : `会话:${props.selectedSessionTitle}`}
-        </Text>
+        <View className='composer-session' onClick={props.onToggleChat}>
+          <Text className='composer-session-text'>
+            {props.selectedSessionTitle === undefined ? '会话:未选择(点按抽屉选择)' : `会话:${props.selectedSessionTitle}`}
+          </Text>
+          <Text className='composer-session-chevron'>›</Text>
+        </View>
         <View className='composer-row'>
           <Input
             className='composer-input'
             value={props.draft}
-            placeholder={disabled ? '先选择会话…' : '问问当前会话…'}
+            placeholder={disabled ? '先选择会话…' : props.placeholder}
             disabled={disabled}
             adjustPosition
             cursorSpacing={16}
@@ -71,7 +82,7 @@ export function Composer(props: ComposerProps): ReactElement {
             className={disabled || props.draft === '' ? 'composer-send composer-send-disabled' : 'composer-send'}
             onClick={props.onSend}
           >
-            <Text className='composer-send-text'>{props.streaming ? '…' : '发送'}</Text>
+            {props.streaming ? <Text className='composer-sending'>…</Text> : <PlaneIcon />}
           </View>
         </View>
       </View>

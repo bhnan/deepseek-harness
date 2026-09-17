@@ -3,15 +3,25 @@
 import { View, Text, ScrollView } from '@tarojs/components'
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { SessionDrawer } from '../../components/session-drawer.tsx'
-import { NavChart } from '../../components/nav-chart.tsx'
 import { Composer } from '../../components/composer.tsx'
+import { TabIcon } from '../../components/icons.tsx'
+import { TradingBoard } from '../../components/trading-board.tsx'
+import { CalendarBoard } from '../../components/calendar-board.tsx'
+import { PortfolioBoard } from '../../components/portfolio-board.tsx'
 import { useWorkbenchDispatch, useWorkbenchState } from '../../workbench-context.tsx'
 import { canSend, draftOf, messagesFor, type DashboardId } from '../../state/workbench.ts'
-import { DASHBOARD_TITLES, SYNTHETIC_NAV_SERIES, SYNTHETIC_REPLY, SYNTHETIC_TRADING, replyChunks } from '../../data/synthetic.ts'
+import { COMPOSER_PLACEHOLDERS, DASHBOARD_TITLES, SYNTHETIC_REPLY, replyChunks } from '../../data/synthetic.ts'
 import './index.css'
 
 /** Order and ids of the bottom tabs. */
 const DASHBOARD_ORDER: readonly DashboardId[] = ['trading', 'calendar', 'portfolio']
+
+/** Bottom-tab icon flavors per dashboard. */
+const TAB_ICONS: Readonly<Record<DashboardId, 'bars' | 'calendar' | 'growth'>> = {
+  trading: 'bars',
+  calendar: 'calendar',
+  portfolio: 'growth',
+}
 
 /** The single workbench page. */
 export default function Index(): ReactElement {
@@ -77,49 +87,15 @@ export default function Index(): ReactElement {
       </View>
 
       <ScrollView scrollY className='body'>
-        {state.selectedDashboardId === 'trading' ? (
-          <View className='card'>
-            <View className='card-row'>
-              <Text className='card-title'>{SYNTHETIC_TRADING.portfolioName}</Text>
-              <Text className='card-link'>…</Text>
-            </View>
-            <View className='assets-row'>
-              <View>
-                <Text className='assets-label'>总资产(元)</Text>
-                <Text className='assets-value'>{SYNTHETIC_TRADING.totalAssets.toLocaleString()}</Text>
-              </View>
-              <View className='assets-right'>
-                <Text className='assets-label'>累计收益</Text>
-                <Text className='assets-gain'>+{SYNTHETIC_TRADING.totalReturnPct}%</Text>
-              </View>
-            </View>
-            <View className='chart-block'>
-              <Text className='section-title'>净值走势</Text>
-              <NavChart canvasId='nav-chart' points={SYNTHETIC_NAV_SERIES} width={330} height={120} />
-            </View>
-            <View className='holdings'>
-              <Text className='section-title'>持仓个股</Text>
-              {SYNTHETIC_TRADING.holdings.map(holding => (
-                <View key={holding.code} className='holding-row'>
-                  <Text className='holding-name'>{holding.name} {holding.code}</Text>
-                  <Text className='holding-price'>{holding.price.toFixed(2)}</Text>
-                  <Text className='holding-change'>+{holding.changePct}%</Text>
-                </View>
-              ))}
-            </View>
-            <Text className='synthetic-note'>演示数据 · 非真实行情</Text>
-          </View>
-        ) : (
-          <View className='card card-placeholder'>
-            <Text className='placeholder-title'>{DASHBOARD_TITLES[state.selectedDashboardId]}</Text>
-            <Text className='placeholder-text'>{state.selectedDashboardId === 'calendar' ? '教学日历数据适配器将在后续切片接入(外部 8787 应用)' : '成长档案数据适配器将在后续切片接入(外部 8797 应用)'}</Text>
-          </View>
-        )}
+        {state.selectedDashboardId === 'trading' ? <TradingBoard /> : null}
+        {state.selectedDashboardId === 'calendar' ? <CalendarBoard /> : null}
+        {state.selectedDashboardId === 'portfolio' ? <PortfolioBoard /> : null}
       </ScrollView>
 
       <View className='bottom-region'>
         <Composer
           draft={draftOf(state, state.selectedSessionId)}
+          placeholder={COMPOSER_PLACEHOLDERS[state.selectedDashboardId]}
           selectedSessionTitle={selectedTitle}
           chatOpen={chatOpen}
           chatFull={chatFull}
@@ -139,6 +115,7 @@ export default function Index(): ReactElement {
               className={dashboardId === state.selectedDashboardId ? 'tab tab-active' : 'tab'}
               onClick={() => dispatch({ type: 'dashboardSelected', dashboardId })}
             >
+              <TabIcon kind={TAB_ICONS[dashboardId]} active={dashboardId === state.selectedDashboardId} />
               <Text className='tab-label'>{DASHBOARD_TITLES[dashboardId]}</Text>
             </View>
           ))}
