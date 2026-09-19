@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/feature/2026-09-17-mobile-workbench-miniprogram-bff.md
-2026-09-17-mobile-workbench-miniprogram-bff.md: cd865d02ea11003442bf28e2b61b2eff465f8c68
-2026-09-17-mobile-workbench-miniprogram-bff.zh.md: c567c930c874abfe578a6e54e9ca50919d6487e7
+2026-09-17-mobile-workbench-miniprogram-bff.md: 45770f48f6a114a91833adb7b66e3acd8fc35200
+2026-09-17-mobile-workbench-miniprogram-bff.zh.md: 84cafb00c831bb440531f93b97b4b49b5b105e36

@@ -23,7 +23,7 @@ const server = createGatewayServer({
   sessions,
 })
 
-server.listen(config.port, () => {
+server.listen(config.port, config.host, () => {
   console.log(`mobile-gateway: listening on port ${config.port}; DSH at ${config.dshBaseUrl}; owner binding active`)
 })
 

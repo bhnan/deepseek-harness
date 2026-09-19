@@ -1,7 +1,7 @@
 /** Workbench app configuration: one page carries drawer, dashboards, chat, and composer. */
 
 export default defineAppConfig({
-  pages: ['pages/index/index'],
+  pages: ['pages/login/login', 'pages/index/index'],
   window: {
     backgroundTextStyle: 'light',
     navigationBarBackgroundColor: '#ffffff',

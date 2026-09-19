@@ -43,6 +43,15 @@ interface StoredCookie {
  * The DSH cookie never reaches the Mini Program: it lives and dies here.
  */
 export class DshSessionClient {
+  /** Get a server-only cookie for an authenticated mux handshake.
+   * @param force - refresh after an upstream authentication failure.
+   * @returns the Cookie request header, never a client response field.
+   */
+  async streamCookie(force = false): Promise<string> {
+    await this.ensureLogin(force)
+    if (!this.cookie) throw new DshSessionError('DSH login cookie unavailable')
+    return this.cookie.header
+  }
   private readonly baseUrl: string
   private readonly username: string
   private readonly password: string
@@ -178,7 +187,8 @@ export class DshSessionClient {
   private postRpc(endpoint: string, rpcId: string, args: unknown, signal?: AbortSignal): Promise<Response> {
     const cookie = this.cookie
     if (cookie === undefined) throw new DshSessionError('mobile-gateway: internal error — RPC without a login cookie')
-    const envelope = { type: 'client-request', rpcId, method: endpoint, payload: args }
+    const parameter = endpoint === 'session/list' ? '_request' : 'request'
+    const envelope = { type: 'client-request', rpcId, method: endpoint, payload: { args: { [parameter]: args } } }
     return this.fetchImpl(`${this.baseUrl}/api/${endpoint}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: cookie.header },

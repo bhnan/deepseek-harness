@@ -15,7 +15,9 @@ Owner 需要在手机上访问 DSH 会话与三个看板(交易、教学日历�
 - `apps/mobile-workbench`(`@deepseek-ai/dsh-mobile-workbench`):Taro 4 + React 18 + TypeScript,只构建微信目标。状态机是纯函数模块,承载 spec 不变量——`selectedSessionId`/`selectedDashboardId` 相互独立、草稿按会话隔离、流式 chunk 按 会话+消息 路由,切换会话不丢进行中的回复。首个切片运行在合成数据上。
 - `apps/mobile-gateway`(`@deepseek-ai/dsh-mobile-gateway`):零框架的 node:http BFF,持有微信 owner 绑定(唯一配置的 openid)、服务端的 DSH cookie 会话(登录表单交换、cookie 重放、401 时恰好一次重登录重试),以及白名单 RPC 代理(`session/list`、`session/create`、`session/prompt`、`session/cancel`、`session/page`):转发前把每个会话 id 与 owner 可见的 `session/list` 核对,`session/create` 一律拒绝 `cwd`。
 
-小程序使用网关铸造的 bearer token 认证;DSH cookie 永远不到手机。流式载体(`session/follow`、`session/control`、`workspace/follow`)推迟到 mux 中继增量交付,届时一并落地对 `workspaceId` 的 Workspace 注册表校验。
+小程序使用网关铸造的 bearer token 认证;DSH cookie 永远不到手机。网关通过认证 WebSocket 中继 `session/follow`、`session/control` 和 `workspace/follow`，保留 DSH 流标识并检查根会话归属。它在上游拒绝 cookie 后刷新一次，并关闭认证过期、认证撤销、无响应或过载的连接。客户端重连后重新订阅；模型提示词不会重放。未知 Workspace ID 由 DSH 拒绝，网关不重复维护注册表。
+
+没有 AppID 时，隔离开发环境使用固定配置的 owner 和随机引导密钥，通过回环地址与 SSH 转发访问。启动要求开发模式、回环监听和 24 小时以内的绝对到期时间；签发的 token 不得超过该时间。生产模式拒绝开发凭据。这使服务器联调无需暴露公开认证旁路。部署证据和前端剩余工作见 [002 change](../../../../docs/002-miniprogram-live-integration/change.zh.md)。
 
 ## Alternatives considered
 

@@ -2,6 +2,14 @@
 
 /** Deployment facts the gateway cannot derive at runtime. */
 export interface GatewayConfig {
+  /** Listener address; development authentication is loopback-only. */
+  readonly host: string
+  /** Explicit authentication mode, defaulting to WeChat. */
+  readonly authMode: 'wechat' | 'development'
+  /** Bootstrap credential used only by the isolated development login. */
+  readonly devSecret: string | undefined
+  /** Absolute expiry for development login and its issued sessions. */
+  readonly devExpiresAt: number | undefined
   /** TCP port the mobile BFF listens on. */
   readonly port: number
   /** Origin of the running DSH web service, for example `http://127.0.0.1:8787`. */
@@ -14,8 +22,10 @@ export interface GatewayConfig {
   readonly wechatAppId: string
   /** WeChat Mini Program app secret, retained only by this process. */
   readonly wechatAppSecret: string
-  /** The single WeChat openid allowed to obtain a mobile session. */
+  /** The single WeChat openid allowed to obtain a mobile session; empty in enrollment mode. */
   readonly ownerOpenId: string
+  /** Whether the gateway is waiting for the first login to pin the owner openid. */
+  readonly ownerEnrollment: boolean
   /** Mobile session token lifetime in milliseconds. */
   readonly sessionTtlMs: number
   /** Maximum accepted JSON body size in bytes. */
@@ -78,6 +88,23 @@ function optionalInteger(
  * @returns the frozen configuration.
  */
 export function resolveGatewayConfig(env: Record<string, string | undefined>): GatewayConfig {
+  const authMode = env.MOBILE_GATEWAY_AUTH_MODE ?? 'wechat'
+  if (authMode !== 'wechat' && authMode !== 'development') throw new ConfigError('invalid gateway auth mode')
+  const host = env.MOBILE_GATEWAY_HOST ?? '127.0.0.1'
+  let devSecret: string | undefined
+  let devExpiresAt: number | undefined
+  if (authMode === 'development') {
+    if (env.NODE_ENV !== 'development' || host !== '127.0.0.1') throw new ConfigError('development authentication requires NODE_ENV=development and loopback binding')
+    devSecret = requiredString(env, 'MOBILE_GATEWAY_DEV_SECRET')
+    devExpiresAt = Date.parse(requiredString(env, 'MOBILE_GATEWAY_DEV_EXPIRES_AT'))
+    if (devSecret.length < 32 || !Number.isFinite(devExpiresAt) || devExpiresAt <= Date.now() || devExpiresAt > Date.now() + 86_400_000) throw new ConfigError('development credentials must have >=32 characters and expire within 24 hours')
+  } else if (env.MOBILE_GATEWAY_DEV_SECRET || env.MOBILE_GATEWAY_DEV_EXPIRES_AT) {
+    throw new ConfigError('development credentials are forbidden in WeChat mode')
+  }
+  // Owner enrollment: an unset owner enters a log-and-reject bootstrap mode
+  // instead of failing startup, so a test account can be pinned after its
+  // first real login attempt.
+  const ownerPresent = env.MOBILE_GATEWAY_OWNER_OPENID !== undefined && env.MOBILE_GATEWAY_OWNER_OPENID !== ''
   const dshBaseUrl = requiredString(env, 'MOBILE_GATEWAY_DSH_BASE_URL').replace(/\/+$/, '')
   let origin: URL
   try {
@@ -98,13 +125,15 @@ export function resolveGatewayConfig(env: Record<string, string | undefined>): G
   const sessionTtlMinutes = optionalInteger(env, 'MOBILE_GATEWAY_SESSION_TTL_MINUTES', DEFAULT_SESSION_TTL_MINUTES, 1)
   const maxRequestBodyBytes = optionalInteger(env, 'MOBILE_GATEWAY_MAX_REQUEST_BODY_BYTES', DEFAULT_MAX_REQUEST_BODY_BYTES, 1)
   return Object.freeze({
+    host, authMode, devSecret, devExpiresAt,
     port,
     dshBaseUrl,
     dshUsername: requiredString(env, 'MOBILE_GATEWAY_DSH_USERNAME'),
     dshPassword: requiredString(env, 'MOBILE_GATEWAY_DSH_PASSWORD'),
-    wechatAppId: requiredString(env, 'MOBILE_GATEWAY_WECHAT_APPID'),
-    wechatAppSecret: requiredString(env, 'MOBILE_GATEWAY_WECHAT_APPSECRET'),
-    ownerOpenId: requiredString(env, 'MOBILE_GATEWAY_OWNER_OPENID'),
+    wechatAppId: authMode === 'wechat' ? requiredString(env, 'MOBILE_GATEWAY_WECHAT_APPID') : '',
+    wechatAppSecret: authMode === 'wechat' ? requiredString(env, 'MOBILE_GATEWAY_WECHAT_APPSECRET') : '',
+    ownerOpenId: ownerPresent ? requiredString(env, 'MOBILE_GATEWAY_OWNER_OPENID') : '',
+    ownerEnrollment: !ownerPresent,
     sessionTtlMs: sessionTtlMinutes * 60_000,
     maxRequestBodyBytes,
   })

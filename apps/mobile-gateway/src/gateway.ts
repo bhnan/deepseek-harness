@@ -2,6 +2,8 @@
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { createServer } from 'node:http'
+import { timingSafeEqual } from 'node:crypto'
+import { attachMuxRelay } from './mux.ts'
 import type { GatewayConfig } from './config.ts'
 import { resolveRpcEndpoint, RPC_ALLOWLIST } from './allowlist.ts'
 import type { AllowlistRejection } from './allowlist.ts'
@@ -106,13 +108,28 @@ export function createGatewayHandler(deps: GatewayDeps): (req: IncomingMessage, 
     const pathname = url.pathname
 
     if (pathname === HEALTH_PATH) {
-      if (req.method !== 'GET') return void writeError(res, 405, 'mobile/method-not-allowed', 'use GET for health')
-      return void writeJson(res, 200, { ok: true })
+      if (req.method !== 'GET') { writeError(res, 405, 'mobile/method-not-allowed', 'use GET for health'); return }
+      writeJson(res, 200, { ok: true })
+      return
     }
 
     if (pathname === WECHAT_LOGIN_PATH) {
-      if (req.method !== 'POST') return void writeError(res, 405, 'mobile/method-not-allowed', 'use POST to log in')
+      if (deps.config.authMode !== 'wechat') { writeError(res, 404, 'mobile/not-found', 'WeChat login is not configured'); return }
+      if (req.method !== 'POST') { writeError(res, 405, 'mobile/method-not-allowed', 'use POST to log in'); return }
       await handleWeChatLogin(deps, req, res)
+      return
+    }
+
+    if (pathname === '/mobile/v1/auth/dev' && deps.config.authMode === 'development') {
+      if (req.method !== 'POST') { writeError(res, 405, 'mobile/method-not-allowed', 'use POST'); return }
+      const supplied = Buffer.from(bearerToken(req) ?? '')
+      const expected = Buffer.from(deps.config.devSecret ?? '')
+      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected) || Date.now() >= (deps.config.devExpiresAt ?? 0)) {
+        writeError(res, 401, 'mobile/auth-rejected', 'development login rejected')
+        return
+      }
+      const issued = tokens.mint(deps.config.devExpiresAt)
+      writeJson(res, 200, { ...issued, tokenType: 'Bearer' })
       return
     }
 
@@ -120,26 +137,30 @@ export function createGatewayHandler(deps: GatewayDeps): (req: IncomingMessage, 
     // 404 uniformly, with or without credentials.
     const endpoint = resolveRpcEndpoint(pathname)
     if (endpoint !== undefined) {
-      if (req.method !== 'POST') return void writeError(res, 405, 'mobile/method-not-allowed', 'use POST for RPC calls')
+      if (req.method !== 'POST') { writeError(res, 405, 'mobile/method-not-allowed', 'use POST for RPC calls'); return }
       const rpcToken = bearerToken(req)
       if (rpcToken === undefined || !tokens.verify(rpcToken)) {
-        return void writeError(res, 401, 'mobile/auth-required', 'login required')
+        writeError(res, 401, 'mobile/auth-required', 'login required')
+        return
       }
       await handleRpc(deps, req, res, endpoint, rpcToken)
       return
     }
 
     if (pathname === LOGOUT_PATH) {
-      if (req.method !== 'POST') return void writeError(res, 405, 'mobile/method-not-allowed', 'use POST to log out')
+      if (req.method !== 'POST') { writeError(res, 405, 'mobile/method-not-allowed', 'use POST to log out'); return }
       const logoutToken = bearerToken(req)
       if (logoutToken === undefined || !tokens.verify(logoutToken)) {
-        return void writeError(res, 401, 'mobile/auth-required', 'login required')
+        writeError(res, 401, 'mobile/auth-required', 'login required')
+        return
       }
       tokens.revoke(logoutToken)
-      return void writeJson(res, 200, { ok: true })
+      writeJson(res, 200, { ok: true })
+      return
     }
 
-    return void writeError(res, 404, 'mobile/not-found', 'unknown route')
+    writeError(res, 404, 'mobile/not-found', 'unknown route')
+    return
   }
 }
 
@@ -153,15 +174,17 @@ export function createGatewayHandler(deps: GatewayDeps): (req: IncomingMessage, 
  */
 async function handleWeChatLogin(deps: GatewayDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const raw = await readBody(req, deps.config.maxRequestBodyBytes)
-  if (raw === undefined) return void writeError(res, 413, 'mobile/body-too-large', 'request body exceeds the configured cap')
+  if (raw === undefined) { writeError(res, 413, 'mobile/body-too-large', 'request body exceeds the configured cap'); return }
   let parsed: unknown
   try {
     parsed = raw.length === 0 ? undefined : JSON.parse(raw.toString('utf8'))
   } catch {
-    return void writeError(res, 400, 'mobile/invalid-json', 'body is not valid JSON')
+    writeError(res, 400, 'mobile/invalid-json', 'body is not valid JSON')
+    return
   }
   if (!isJsonObject(parsed) || typeof parsed.code !== 'string' || parsed.code === '') {
-    return void writeError(res, 400, 'mobile/invalid-arguments', 'body must be {"code": string}')
+    writeError(res, 400, 'mobile/invalid-arguments', 'body must be {"code": string}')
+    return
   }
   let openid: string
   try {
@@ -169,12 +192,14 @@ async function handleWeChatLogin(deps: GatewayDeps, req: IncomingMessage, res: S
     openid = session.openid
   } catch (error) {
     if (error instanceof WeChatLoginError) {
-      return void writeError(res, 401, 'mobile/auth-rejected', 'login rejected')
+      writeError(res, 401, 'mobile/auth-rejected', 'login rejected')
+      return
     }
     throw error
   }
   if (openid !== deps.config.ownerOpenId) {
-    return void writeError(res, 401, 'mobile/auth-rejected', 'login rejected')
+    writeError(res, 401, 'mobile/auth-rejected', 'login rejected')
+    return
   }
   const issued = deps.tokens.mint()
   writeJson(res, 200, { token: issued.token, tokenType: 'Bearer', expiresAt: issued.expiresAt })
@@ -198,32 +223,38 @@ async function handleRpc(
 ): Promise<void> {
   const entry = RPC_ALLOWLIST[endpoint]
   if (entry === undefined) {
-    return void writeError(res, 403, 'mobile/method-not-allowlisted', `endpoint ${endpoint} is not available to mobile clients`)
+    writeError(res, 403, 'mobile/method-not-allowlisted', `endpoint ${endpoint} is not available to mobile clients`)
+    return
   }
   const raw = await readBody(req, deps.config.maxRequestBodyBytes)
-  if (raw === undefined) return void writeError(res, 413, 'mobile/body-too-large', 'request body exceeds the configured cap')
+  if (raw === undefined) { writeError(res, 413, 'mobile/body-too-large', 'request body exceeds the configured cap'); return }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw.toString('utf8'))
   } catch {
-    return void writeError(res, 400, 'mobile/invalid-json', 'body is not valid JSON')
+    writeError(res, 400, 'mobile/invalid-json', 'body is not valid JSON')
+    return
   }
   if (!isJsonObject(parsed) || typeof parsed.rpcId !== 'string' || parsed.rpcId === '' || parsed.rpcId.length > MAX_RPC_ID_LENGTH) {
-    return void writeError(res, 400, 'mobile/invalid-arguments', 'body must be {"rpcId": string, "args": object}')
+    writeError(res, 400, 'mobile/invalid-arguments', 'body must be {"rpcId": string, "args": object}')
+    return
   }
   const args: RpcArgs = isJsonObject(parsed.args) ? parsed.args : {}
 
   const rejection: AllowlistRejection | undefined = entry.validateArgs?.(args)
   if (rejection !== undefined) {
-    return void writeError(res, 403, rejection.code, rejection.message)
+    writeError(res, 403, rejection.code, rejection.message)
+    return
   }
   for (const required of entry.requiredVisibleSessionIds(args)) {
     if (typeof required !== 'string' || required === '') {
-      return void writeError(res, 400, 'mobile/invalid-arguments', 'sessionId is missing or malformed')
+      writeError(res, 400, 'mobile/invalid-arguments', 'sessionId is missing or malformed')
+      return
     }
     const visible = await deps.sessions.visibleSessionIds()
     if (!visible.has(required)) {
-      return void writeError(res, 403, 'mobile/session-forbidden', 'session is not available to this account')
+      writeError(res, 403, 'mobile/session-forbidden', 'session is not available to this account')
+      return
     }
   }
 
@@ -232,13 +263,14 @@ async function handleRpc(
     envelope = await deps.dsh.callRpc(endpoint, parsed.rpcId, args)
   } catch (error) {
     if (error instanceof DshSessionError) {
-      return void writeError(res, 502, 'mobile/dsh-unreachable', error.message)
+      writeError(res, 502, 'mobile/dsh-unreachable', error.message)
+      return
     }
     throw error
   }
   if (endpoint === 'session/create') deps.sessions.invalidate()
   // The token was verified above; touch it so logout during an in-flight call still terminates it.
-  if (!deps.tokens.verify(token)) return
+  if (!deps.tokens.verify(token)) { writeError(res, 401, 'mobile/auth-required', 'login required'); return }
   writeJson(res, 200, envelope)
 }
 
@@ -249,12 +281,14 @@ async function handleRpc(
  */
 export function createGatewayServer(deps: GatewayDeps): Server {
   const handler = createGatewayHandler(deps)
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     handler(req, res).catch((error: unknown) => {
       // Last-resort guard: unexpected failures answer 500 without leaking internals.
       writeError(res, 500, 'mobile/internal', 'internal error')
       req.destroy()
-      console.error('mobile-gateway: unhandled request failure:', error)
+      console.error('mobile-gateway: request failed', error instanceof Error ? error.name : 'unknown')
     })
   })
+  attachMuxRelay(server, deps)
+  return server
 }

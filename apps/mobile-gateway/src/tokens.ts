@@ -33,9 +33,9 @@ export class MobileTokenStore {
    * Mint one fresh token for an already-verified owner.
    * @returns the token and its absolute expiry.
    */
-  mint(): MobileToken {
+  mint(notAfter: number = Infinity): MobileToken {
     const token = randomBytes(32).toString('hex')
-    const expiresAt = this.now() + this.ttlMs
+    const expiresAt = Math.min(this.now() + this.ttlMs, notAfter)
     this.issued.set(token, expiresAt)
     return { token, expiresAt }
   }

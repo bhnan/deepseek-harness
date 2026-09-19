@@ -1,0 +1,21 @@
+[Unit]
+Description=DSH Mini Program access gateway
+After=network.target dsh-web.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/dsh-mobile-gateway/current
+EnvironmentFile=/etc/dsh-mobile-gateway.env
+ExecStart=/usr/bin/node /opt/dsh-mobile-gateway/current/gateway.cjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+TimeoutStopSec=10
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

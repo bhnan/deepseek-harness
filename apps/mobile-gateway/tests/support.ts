@@ -8,6 +8,7 @@ import { DshSessionClient } from '../src/dsh-session.ts'
 import { SessionDirectory } from '../src/ownership.ts'
 import { createGatewayServer, type GatewayDeps } from '../src/gateway.ts'
 import type { WeChatCodeExchanger } from '../src/wechat.ts'
+import { WebSocketServer } from 'ws'
 
 /** Owner openid used across gateway tests. */
 export const TEST_OWNER_OPENID = 'o-owner-fixed'
@@ -88,6 +89,11 @@ export async function startFakeDsh(username: string, password: string): Promise<
     if (req.url?.startsWith('/api/')) {
       const endpoint = req.url.slice('/api/'.length)
       const envelope = JSON.parse((await readAll(req)).toString('utf8')) as RecordedApiCall['envelope']
+      const parameter = endpoint === 'session/list' ? '_request' : 'request'
+      const payload = envelope.payload as { args?: Record<string, unknown> }
+      if (!payload?.args || !(parameter in payload.args)) {
+        res.writeHead(400); res.end('invalid RPC arguments'); return
+      }
       apiCalls.push({ endpoint, cookie: req.headers.cookie, envelope })
       if (req.headers.cookie !== `dshsid=test-${state.cookieEpoch}`) {
         res.writeHead(401)
@@ -110,6 +116,22 @@ export async function startFakeDsh(username: string, password: string): Promise<
     res.writeHead(404)
     res.end()
   })
+
+  const streams = new WebSocketServer({ noServer: true })
+  server.on('upgrade', (req, socket, head) => {
+    if (req.url !== '/api/remote.mux' || req.headers.cookie !== `dshsid=test-${state.cookieEpoch}`) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n'); return
+    }
+    streams.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('message', (data) => {
+        const frame = JSON.parse(data.toString()) as { type: string; streamId: string; endpoint: string }
+        if (frame.type !== 'open') return
+        ws.send(JSON.stringify({ type: 'item', streamId: frame.streamId, value: { type: 'snapshot', endpoint: frame.endpoint } }))
+        ws.send(JSON.stringify({ type: 'item', streamId: frame.streamId, value: { type: 'assistant-stream', text: 'hello' } }))
+      })
+    })
+  })
+  server.on('close', () => { streams.close() })
 
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
@@ -148,6 +170,7 @@ export async function startTestGateway(overrides?: {
   exchangeWeChatCode?: WeChatCodeExchanger
   dshUrl?: string
   now?: () => number
+  env?: Record<string, string>
 }): Promise<TestGateway> {
   const config = resolveGatewayConfig({
     MOBILE_GATEWAY_DSH_BASE_URL: overrides?.dshUrl ?? 'http://127.0.0.1:1',
@@ -156,6 +179,7 @@ export async function startTestGateway(overrides?: {
     MOBILE_GATEWAY_WECHAT_APPID: 'wx-app',
     MOBILE_GATEWAY_WECHAT_APPSECRET: 'wx-secret',
     MOBILE_GATEWAY_OWNER_OPENID: overrides?.ownerOpenId ?? TEST_OWNER_OPENID,
+    ...overrides?.env,
   })
   const tokens = new MobileTokenStore(config.sessionTtlMs, overrides?.now)
   const dsh = new DshSessionClient({

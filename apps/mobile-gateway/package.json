@@ -13,13 +13,19 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "start": "tsx src/index.ts"
+    "start": "tsx src/index.ts",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=cjs --target=node22 --external:bufferutil --external:utf-8-validate --outfile=dist/gateway.cjs"
   },
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^22.20.0",
+    "@types/ws": "^8.18.1",
+    "esbuild": "0.28.1",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "vitest": "^4.1.8"
+  },
+  "dependencies": {
+    "ws": "^8.21.3"
   }
 }
