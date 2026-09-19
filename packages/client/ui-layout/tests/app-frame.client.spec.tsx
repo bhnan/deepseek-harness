@@ -378,6 +378,78 @@ describe('AppFrame — guard branches', () => {
   })
 })
 
+describe('AppFrame — mobile mode', () => {
+  it('mounts mobile below MOBILE_MAX_VIEWPORT: rail track only, no handles', () => {
+    frameWidth = 640
+    const { frame } = mountFrame()
+    expect(frame.hasAttribute('data-mobile')).toBe(true)
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0])
+    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+    expect(frame.hasAttribute('data-details-collapsed')).toBe(true)
+    expect(frame.querySelectorAll('[class*="handle"]')).toHaveLength(0)
+  })
+
+  it('stays in the wide layout at the breakpoint width', () => {
+    frameWidth = 700 // >= MOBILE_MAX_VIEWPORT (696), still below the auto-collapse breakpoint
+    const { frame } = mountFrame()
+    expect(frame.hasAttribute('data-mobile')).toBe(false)
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0])
+  })
+
+  it('mobile toggle opens the sidebar as a fixed drawer over a backdrop; a backdrop tap closes it', () => {
+    frameWidth = 640
+    const { frame, instance, slotCalls } = mountFrame()
+    act(() => { instance.actions.toggleSidebar() })
+    expect(frame.querySelector('[class*="sidebarDrawer"]')).toBeTruthy()
+    expect(frame.querySelector('[data-mobile-backdrop]')).toBeTruthy()
+    expect(tracks(frame)).toEqual([0, 0]) // the drawer overlays; the center takes the full frame
+    expect(frame.querySelectorAll('[class*="handle"]')).toHaveLength(0)
+    // The drawer reports its overlay width (the preference, viewport permitting).
+    expect(slotCalls.filter(c => c.key === 'sidebar').at(-1)!.props).toEqual({ collapsed: false, width: 280 })
+    act(() => {
+      frame.querySelector('[data-mobile-backdrop]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(frame.querySelector('[data-mobile-backdrop]')).toBeNull()
+    expect(frame.querySelector('[class*="sidebarDrawer"]')).toBeNull()
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0])
+  })
+
+  it('the drawer width clamps to the viewport minus the gutter', () => {
+    frameWidth = 320
+    const { frame, instance, slotCalls } = mountFrame()
+    act(() => { instance.actions.setSidebar(400) })
+    act(() => { instance.actions.toggleSidebar() })
+    const drawer = frame.querySelector('[class*="sidebarDrawer"]') as HTMLElement
+    expect(drawer.style.width).toBe(`${320 - 24}px`)
+    expect(slotCalls.filter(c => c.key === 'sidebar').at(-1)!.props).toEqual({ collapsed: false, width: 320 - 24 })
+  })
+
+  it('mobile details renders as a full-screen overlay and closes back to the collapsed state', () => {
+    frameWidth = 640
+    const { frame, instance } = mountFrame()
+    act(() => { instance.actions.openDetails() })
+    expect(frame.querySelector('[class*="detailsOverlay"]')).toBeTruthy()
+    expect(frame.hasAttribute('data-details-collapsed')).toBe(false)
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0])
+    act(() => { instance.actions.closeDetails() })
+    expect(frame.querySelector('[class*="detailsOverlay"]')).toBeNull()
+    expect(frame.hasAttribute('data-details-collapsed')).toBe(true)
+  })
+
+  it('crossing the breakpoint by resize switches into the mobile mode with details open', () => {
+    frameWidth = 1920
+    const { frame, instance } = mountFrame()
+    act(() => { instance.actions.openDetails() })
+    expect(tracks(frame)).toEqual([280, 360])
+    frameWidth = 640
+    act(() => { fireResize?.(); vi.advanceTimersByTime(20) })
+    expect(frame.hasAttribute('data-mobile')).toBe(true)
+    expect(frame.querySelector('[class*="detailsOverlay"]')).toBeTruthy()
+    expect(frame.hasAttribute('data-details-collapsed')).toBe(false)
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0])
+  })
+})
+
 describe('AppFrame — unmount with an in-flight resize frame', () => {
   it('cancels the pending rAF on unmount (no post-unmount setState)', () => {
     const { unmount } = mountFrame()

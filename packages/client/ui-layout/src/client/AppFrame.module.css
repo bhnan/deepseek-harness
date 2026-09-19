@@ -23,6 +23,9 @@
 }
 
 .sidebarCol {
+  /* Explicit placement: when the mobile drawer lifts this column out of flow
+     (position: fixed), auto-placement would slide the center into track 1. */
+  grid-column: 1;
   min-width: 0;
   overflow: hidden;
   background: var(--dsw-specific-sidebar-fill);
@@ -30,6 +33,7 @@
 }
 
 .centerCol {
+  grid-column: 2;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -37,6 +41,7 @@
 }
 
 .detailsCol {
+  grid-column: 3;
   min-width: 0;
   overflow: hidden;
   border-left: 1px solid var(--dsw-alias-border-l2);
@@ -116,4 +121,33 @@
 
 .overlayLayer > * {
   pointer-events: auto;
+}
+
+/* ===== Mobile mode (viewport < MOBILE_MAX_VIEWPORT, [data-mobile]) =====
+   The grid keeps only the collapsed-rail track; the open sidebar lifts to a
+   fixed drawer and open details to a fixed full-screen sheet. Fixed children
+   stack under the shell overlay layer (z 20) so dialogs stay on top. */
+
+.mobileBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  background: var(--dsw-alias-bg-mask-1);
+  backdrop-filter: var(--dsw-mask-blur);
+}
+
+.sidebarDrawer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 16;
+  box-shadow: var(--dsw-shadow-lv2);
+}
+
+.detailsOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  border-left: none;
 }

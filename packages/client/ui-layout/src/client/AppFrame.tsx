@@ -6,14 +6,17 @@
  * renders HERE with live parameters from the concession solve, and the
  * session-aware occupants render in fixed column positions; strict entries
  * gate themselves on current-session availability while session-maybe
- * entries retain identity. Pure component: everything arrives
+ * entries retain identity. Below MOBILE_MAX_VIEWPORT the frame switches to
+ * the mobile mode: full-width center, the open sidebar as a fixed overlay
+ * drawer over a backdrop, open details as a full-screen overlay, no drag
+ * handles. Pure component: everything arrives
  * through the three framework shares — zero cordis or framework imports,
  * zero self-made hooks.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
-import { computeColumns, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT } from './columns.ts'
+import { computeColumns, MOBILE_DRAWER_GUTTER, MOBILE_MAX_VIEWPORT, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT } from './columns.ts'
 import type { createLayoutStore } from './stores.ts'
 import css from './AppFrame.module.css'
 
@@ -28,9 +31,10 @@ function CenterColumn(props: { children?: ReactNode }) {
   return <div className={css.centerCol}>{props.children}</div>
 }
 
-/** Details column grid item; width 0 keeps the subtree mounted (never unmount on close). */
-function DetailsColumn(props: { children?: ReactNode }) {
-  return <div className={css.detailsCol}>{props.children}</div>
+/** Details column grid item; width 0 keeps the subtree mounted (never unmount
+ * on close). Mobile mode lifts it to a fixed full-screen overlay. */
+function DetailsColumn(props: { children?: ReactNode; overlay?: boolean }) {
+  return <div className={props.overlay ? `${css.detailsCol} ${css.detailsOverlay}` : css.detailsCol}>{props.children}</div>
 }
 
 /**
@@ -143,6 +147,20 @@ export function AppFrame({
   const colsRef = useRef(cols)
   colsRef.current = cols
 
+  // Mobile mode: below MOBILE_MAX_VIEWPORT the three-column contract cannot
+  // hold (collapsed rail + center floor exceed the viewport), so the
+  // concession chain's squeezed-center fallback never renders on purpose.
+  // The center takes the full frame; an open sidebar renders as a fixed
+  // overlay drawer over a backdrop (tap closes), open details renders as a
+  // full-screen overlay, and the drag handles do not render. The solver stays
+  // breakpoint-free: the mobile template is decided here, and the details
+  // decision reads the PREFERENCE — the solver auto-closes details in the
+  // squeeze, so its solved width must not gate the mobile overlay.
+  const mobile = viewport < MOBILE_MAX_VIEWPORT
+  const sidebarDrawer = mobile && !sidebarCollapsed
+  const detailsOpen = detailsSession !== undefined && panels.details > 0
+  const drawerWidth = Math.min(cols.sidebar, viewport - MOBILE_DRAWER_GUTTER)
+
   // The drag base is the rendered width captured at drag start (grabbing a
   // concession-clamped panel must not jump back to the stored preference);
   // it stays frozen for the whole gesture so dx deltas do not compound.
@@ -165,20 +183,33 @@ export function AppFrame({
     <div
       ref={frameRef}
       className={css.frame}
-      style={{ gridTemplateColumns: `${cols.sidebar}px minmax(0, 1fr) ${cols.details}px` }}
+      style={{ gridTemplateColumns: mobile
+        ? `${sidebarCollapsed ? SIDEBAR_COLLAPSED : 0}px minmax(0, 1fr) 0px`
+        : `${cols.sidebar}px minmax(0, 1fr) ${cols.details}px` }}
+      data-mobile={mobile || undefined}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
-      data-details-collapsed={cols.details === 0 || undefined}
+      data-details-collapsed={(mobile ? !detailsOpen : cols.details === 0) || undefined}
       data-dragging={dragging || undefined}
     >
-      <div className={css.sidebarCol}>
+      {/* Fixed backdrop under the open drawer: a tap closes it (the narrow
+          toggle flips the override, stores.ts). Fixed positioning lifts it out
+          of the grid flow; z-order sits below the shell overlay layer. */}
+      {sidebarDrawer && (
+        <div className={css.mobileBackdrop} data-mobile-backdrop onClick={() => actions.toggleSidebar()} />
+      )}
+      <div
+        className={sidebarDrawer ? `${css.sidebarCol} ${css.sidebarDrawer}` : css.sidebarCol}
+        style={sidebarDrawer ? { width: drawerWidth } : undefined}
+      >
         {/* Render-site slot call with live concession output: a closed
             sidebar keeps the mounted slot at the compact-rail width, and the
             component sees its rendered state as owner params decided here
             (collapsed follows the resolved rail, so a derived auto-collapse
-            renders the rail UI too). */}
+            renders the rail UI too; the mobile drawer reports its clamped
+            overlay width instead of the solved column). */}
         {renderSlot('sidebar', {
           collapsed: sidebarCollapsed,
-          width: cols.sidebar,
+          width: sidebarDrawer ? drawerWidth : cols.sidebar,
         })}
       </div>
       <>
@@ -188,14 +219,14 @@ export function AppFrame({
             is session-maybe; the strict details entry naturally renders
             empty while no session is current. */}
         <CenterColumn>{renderSlot('conversation', {})}</CenterColumn>
-        <DetailsColumn>{renderSlot('details', {})}</DetailsColumn>
+        <DetailsColumn overlay={mobile && detailsOpen}>{renderSlot('details', {})}</DetailsColumn>
       </>
       <div className={css.overlayLayer} data-shell-overlay>
         {renderSlot('shell.overlay', {})}
       </div>
-      {/* The collapsed rail is fixed-width: no resize handle while closed. */}
-      {!sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
-      {cols.details > 0 && <DragHandle side="details" left={viewport - cols.details} onStart={onDetailsStart} onDrag={onDetailsDrag} onEnd={onDragEnd} />}
+      {/* Handles are pointer-only affordances and do not render in mobile mode. */}
+      {!mobile && !sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
+      {!mobile && cols.details > 0 && <DragHandle side="details" left={viewport - cols.details} onStart={onDetailsStart} onDrag={onDetailsDrag} onEnd={onDragEnd} />}
     </div>
   )
 }

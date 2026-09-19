@@ -38,6 +38,18 @@ export const DETAILS_MAX = 520
 /** Details width before any user drag. */
 export const DETAILS_DEFAULT = 360
 
+/* Mobile-mode geometry: below the mobile viewport the three-column contract
+   cannot hold, so AppFrame switches to the overlay layout (drawer sidebar,
+   full-screen details) and renders no drag handles. */
+
+/** Viewport width below which the frame switches to mobile mode. Derived, not
+ * tunable: it is the exact width where the collapsed rail plus the center
+ * floor stop fitting, so the concession chain's final fallback (a squeezed
+ * center) never renders on purpose. */
+export const MOBILE_MAX_VIEWPORT = CENTER_MIN + SIDEBAR_COLLAPSED
+/** Horizontal gutter the mobile drawer keeps beside itself (backdrop shows through). */
+export const MOBILE_DRAWER_GUTTER = 24
+
 /**
  * Clamp a panel width into its contract range.
  * @param px - requested width.
