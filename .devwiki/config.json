@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "profile": "software",
+  "sources": [
+    "README.md",
+    "AGENTS.md",
+    "docs"
+  ],
+  "extensions": [
+    ".md",
+    ".json",
+    ".txt"
+  ],
+  "exclude": [
+    ".dsh/**",
+    ".git/**",
+    "node_modules/**",
+    ".wiki/**",
+    ".devwiki/**",
+    "docs/trading analysis/**",
+    "data/**",
+    "lab/**",
+    "backtest/**",
+    "pipeline/**",
+    "tools/**",
+    "scripts/**",
+    "plugins/**",
+    "schemas/**",
+    "lifecycle/**",
+    "tests/**",
+    "uploads/**"
+  ],
+  "page_dirs": {
+    "topic": "topics",
+    "entity": "entities",
+    "concept": "concepts"
+  },
+  "max_source_bytes": 1048576
+}

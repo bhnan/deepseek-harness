@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "profile": "research",
+  "sources": [
+    "README.md",
+    "docs",
+    "lab/ideas",
+    "lab/conclusions",
+    "lab/experiments",
+    "lab/evaluations",
+    "lab/signals",
+    "lab/strategies",
+    "lab/configs",
+    "lab/tracking"
+  ],
+  "extensions": [
+    ".md",
+    ".json",
+    ".txt"
+  ],
+  "exclude": [
+    ".dsh/**",
+    ".git/**",
+    "node_modules/**"
+  ],
+  "page_dirs": {
+    "thread": "threads",
+    "strategy": "strategies",
+    "lesson": "lessons",
+    "principle": "principles",
+    "seed": "seeds",
+    "topic": "topics"
+  },
+  "max_source_bytes": 1048576
+}
