@@ -1,5 +1,5 @@
 ---
-{"id":"topic-agent-workflows","type":"topic","title":"Agent 工作流：消化与可行性讨论","aliases":["工作流","怎么用本wiki"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-18","sources":[{"path":"README.md","sha256":"d4e6211594080843929b68708e164d6655d64e3789747ba2a78839cb30eb4b66"},{"path":"lab/conclusions/concl_041.json","sha256":"d3b4baa60cd8e4f856f30c0dff82a3fe3a7697e26d39806ac33a057e6879f49e"},{"path":"docs/README.md","sha256":"69e537e1ac685ac17dd0dd2d85e6f83a1be6fc4f620ae974e48209d7850ee1d3"},{"path":"docs/001-event-driven-rebalance/change.md","sha256":"198e435f7c5ba337e4dab41771db35a2980639c66a51cf3303211185503e0378"},{"path":"docs/001-event-driven-rebalance/intent.md","sha256":"4458a6e1852cc400ffc01c8500e98462014dd8cbb39370d58b1ed65ee00571a1"},{"path":"docs/001-event-driven-rebalance/plan.md","sha256":"043447edc39968963b32ec7c209d5134dfd9d018054c23a32a78b41821298a2b"},{"path":"docs/001-event-driven-rebalance/spec.md","sha256":"a50c0a421a7fce81caf25161d55df0a7a1ee4b52ee01101ac593e4e1f8bafed3"},{"path":"docs/backtest-tools/change.md","sha256":"2f980ee2bedadb2c7075e056a5f5f520e71c6709d6c2af0520c754f64267a07b"},{"path":"docs/backtest-tools/intent.md","sha256":"e646572f2a3ffe12b1c961e0378d1f63666902fbe167b478e106f0e3ad584e3c"},{"path":"docs/backtest-tools/iter2-intent.md","sha256":"a40953744ad3457858c53b396709415127c8465b2e3b08af7c493b8119a9187f"},{"path":"docs/backtest-tools/iter2-plan.md","sha256":"b444ce0293140216ee39dbbcc08dac6a22492fdab107d2b1bb7cb7fc632b6fa1"},{"path":"docs/backtest-tools/iter2-spec.md","sha256":"23eeb77e93be2c37d122a494a654fbcdbf1a43dadc58cc934a9704ed1b748d27"},{"path":"docs/backtest-tools/plan.md","sha256":"543170dbb5818af449b5baee0f4c02d1f6066997f0a979cea70f61d9403e7b0f"},{"path":"docs/backtest-tools/spec.md","sha256":"08523bf879517c734ffd69ea4eb1f8ca3f6e205338f5d0028eba0ea25ec8c02e"},{"path":"docs/backtest-tools/t1-factor-gap.md","sha256":"40bac8bf255eb387709068cba902a7020c2a8a1a7bb67205430b0e0dfe849c45"},{"path":"docs/data-access/data-interfaces.md","sha256":"9269caa58251733960f589e5f0e82a6a3bac1fe7fc6daec0b17cf2490a80c37f"},{"path":"docs/data-access/intent.md","sha256":"50fe764fd115049ea5cd017a0c1ee9cae1ed1cc7108956bef8f68eddd45d82f8"},{"path":"docs/data-access/plan.md","sha256":"685c558b2cf773a58d7fc371cd1d0529bc2b7a555fd27094b9bba5efceaa0131"},{"path":"docs/data-access/spec.md","sha256":"279e85b58cbb01b4f6f8b7d906a33b619948b7d3df3e5cde2deced68cc4d77fe"},{"path":"docs/plans/2026-09-01-composition-book-design.md","sha256":"8e34425fa6a4aa7f73020a97a34aa099dd789efa165a777ae8a675b8e08756eb"},{"path":"docs/plans/2026-09-01-composition-book-implementation.md","sha256":"0e364173c825b38ef7116b01002031a3778f5e63108b993504e1064a43a02e85"}],"relations":[{"type":"related","target":"thread-methodology"},{"type":"related","target":"thread-small-cap-size"},{"type":"related","target":"principle-attribution-discipline"},{"type":"related","target":"principle-execution-feasibility-first"},{"type":"related","target":"topic-market-mechanics-rates"}]}
+{"id":"topic-agent-workflows","type":"topic","title":"Agent 工作流：消化与可行性讨论","aliases":["工作流","怎么用本wiki"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-18","sources":[{"path":"README.md","sha256":"d4e6211594080843929b68708e164d6655d64e3789747ba2a78839cb30eb4b66"},{"path":"lab/conclusions/concl_041.json","sha256":"d3b4baa60cd8e4f856f30c0dff82a3fe3a7697e26d39806ac33a057e6879f49e"}],"relations":[{"type":"related","target":"thread-methodology"},{"type":"related","target":"thread-small-cap-size"},{"type":"related","target":"principle-attribution-discipline"},{"type":"related","target":"principle-execution-feasibility-first"},{"type":"related","target":"thread-macro-crossasset"}]}
 ---
 
 # Agent 工作流：消化与可行性讨论
@@ -8,19 +8,10 @@
 
 ## 开发侧知识（已移出本 Wiki）
 
-仓库工具/管道/看板的**交付记录已移入独立开发 Wiki**（[.devwiki/](../../.devwiki/index.md)），本页只保留策略侧工作流 A/B。docs/ 需求链（intent → spec → plan → change）的消化归属如下——查某需求直接进对应 .devwiki 页：
-
-| docs/ 源目录 | 本 Wiki 侧归属 | 内容消化页（.devwiki） |
-|---|---|---|
-| `docs/001-event-driven-rebalance/`（intent/spec/plan/change） | 委托（指针） | [事件/阈值驱动调仓框架](../../.devwiki/topics/topic-event-driven-rebalance.md) |
-| `docs/backtest-tools/`（intent/spec/plan/change/t1-factor-gap/iter2-intent/iter2-spec/iter2-plan） | 委托（指针） | [回测工具化与实验室写路径](../../.devwiki/topics/topic-tools-backtest.md) |
-| `docs/data-access/`（intent/plan/spec/data-interfaces） | 委托（指针） | [数据访问接口层](../../.devwiki/topics/topic-tools-data-access.md) |
-| `docs/plans/2026-09-01-composition-book-design/implementation.md`（组合台账） | 委托（指针） | [组合台账与受控写入](../../.devwiki/topics/topic-portfolio-book.md) |
+仓库工具/管道/看板的**交付记录**在独立开发 Wiki（[.devwiki/](../../.devwiki/index.md)）：仓库架构与运行、数据访问接口层（tools CLI）、回测工具化与实验室写路径、组合台账与受控写入、事件/阈值驱动调仓框架、交易看板插件。本 Wiki 只保留策略侧工作流 A/B，不复制开发侧正文。
 
 - 执行工作流 A/B 时要用仓库工具（取数/回测/组合/事件调仓）→ 见 [开发 Wiki topics/](../../.devwiki/index.md)
-- `docs/001-event-driven-rebalance/change.md` 最近变更（2026-09-18 sync 核对）：新增 **C1 — 回测引擎 `quarterly` 调仓档位**（`backtest-factor --rebalance quarterly`，对 daily/weekly/monthly 零影响，已接受）。策略侧无动作，交付细节消化在开发 Wiki 对应页
-- 需求文档组织约定：`docs/` 按需求分目录（intent → spec → plan → change 链，[docs/README.md](../../docs/README.md)），跨需求引用写全路径；源内容只读，改需求走 ai-native-sdlc 的 change.md 流程
-- 量化机制背景（美债/利率）仍在本 Wiki：[topic-market-mechanics-rates](topic-market-mechanics-rates.md)
+- 量化机制背景（美债传导与利率方向，定性）→ 本 Wiki [宏观/跨资产信号线](../threads/thread-macro-crossasset.md) 的「宏观背景机制」节
 
 ## 工作流 A｜消化：验证一个策略的前后
 

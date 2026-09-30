@@ -1,5 +1,5 @@
 ---
-{"id":"lesson-window-sensitivity","type":"lesson","title":"区间敏感性：同命题不同窗口结论相反","aliases":["区间敏感","缩量上涨分歧"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-13","outcome":"mixed","sources":[{"path":"lab/conclusions/concl_008.json","sha256":"03328c2ff750f90da141cca447f0ec592198c3ab3df70fa30dd1b9b480f9d01d"},{"path":"lab/conclusions/concl_017.json","sha256":"8a2e3e6f5d02d8b9ae71a1a5e673bb67c29624b6bc5b660e1e209efc04637ba9"},{"path":"lab/ideas/idea_028.json","sha256":"a2cace2c869b56c141f15385407bceb7aa41d31f70fbd275009bd54df515abc4"},{"path":"docs/trading analysis/2026-09-13_小盘因子经验总结.md","sha256":"c205f4686e1a1afec7165f178973fc8d7a874b0e832f0276a848ea883993553b"}],"relations":[{"type":"related","target":"thread-sector-fundflow"},{"type":"related","target":"thread-methodology"},{"type":"related","target":"thread-small-cap-size"}]}
+{"id":"lesson-window-sensitivity","type":"lesson","title":"区间敏感性：同命题不同窗口结论相反","aliases":["区间敏感","缩量上涨分歧"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-13","outcome":"mixed","sources":[{"path":"lab/conclusions/concl_008.json","sha256":"03328c2ff750f90da141cca447f0ec592198c3ab3df70fa30dd1b9b480f9d01d"},{"path":"lab/conclusions/concl_017.json","sha256":"8a2e3e6f5d02d8b9ae71a1a5e673bb67c29624b6bc5b660e1e209efc04637ba9"},{"path":"lab/ideas/idea_028.json","sha256":"a2cace2c869b56c141f15385407bceb7aa41d31f70fbd275009bd54df515abc4"}],"relations":[{"type":"related","target":"thread-sector-fundflow"},{"type":"related","target":"thread-methodology"},{"type":"related","target":"thread-small-cap-size"}]}
 ---
 
 # 区间敏感性：同命题不同窗口结论相反
@@ -13,7 +13,7 @@
 - [concl_008](../../lab/conclusions/concl_008.json)（2026-08-21，B1 池 2014-01~2026-08，47k 信号日）：缩量上涨未来 5 日超额 -25.8bp（t=-8.07），并给出量价四象限全景（放量上涨正、放量下跌后反弹、缩量整体无人气）
 - [concl_017](../../lab/conclusions/concl_017.json)（2026-08-30，B1 池 2020-2026，panel 分组）：缩量上涨组 +0.01%（t=0.54）完全不显著
 - [idea_028](../../lab/ideas/idea_028.json) 按 2020-2026 口径 rejected；但 concl_008 从未被勘误或补充说明——两个结论并存于 lab
-- **2026-09-13 补充案例（小盘溢价窗口敏感）**：[小盘因子经验总结](../../docs/trading%20analysis/2026-09-13_小盘因子经验总结.md)——同一 `market_cap asc` 因子，6.7 年窗口月/季频超额 t≈5.3 极显著，1.7 年窗口 t≈1.55 边缘，1 年窗口 t≈0.16~0.40 完全不显著；**频率排序在三个窗口里每轮都变**（频率是噪音）。这是「效应真实存在但短期窗口测不出」的窗口敏感变体：与缩量上涨的「相反结论」不同，这里是「同一方向、显著性随窗口衰减」
+- **2026-09-13 补充案例（小盘溢价窗口敏感）**：小盘因子经验总结——同一 `market_cap asc` 因子，6.7 年窗口月/季频超额 t≈5.3 极显著，1.7 年窗口 t≈1.55 边缘，1 年窗口 t≈0.16~0.40 完全不显著；**频率排序在三个窗口里每轮都变**（频率是噪音）。这是「效应真实存在但短期窗口测不出」的窗口敏感变体：与缩量上涨的「相反结论」不同，这里是「同一方向、显著性随窗口衰减」
 
 ## 归因
 
@@ -38,4 +38,4 @@
 
 ## 来源
 
-[concl_008](../../lab/conclusions/concl_008.json) / [concl_017](../../lab/conclusions/concl_017.json) / [idea_028](../../lab/ideas/idea_028.json) / [2026-09-13 小盘因子经验总结](../../docs/trading%20analysis/2026-09-13_小盘因子经验总结.md)
+[concl_008](../../lab/conclusions/concl_008.json) / [concl_017](../../lab/conclusions/concl_017.json) / [idea_028](../../lab/ideas/idea_028.json) / 

@@ -1,5 +1,5 @@
 ---
-{"id":"lesson-validation-three-defenses","type":"lesson","title":"验证三道防线：邻域扫描 / 样本外 / 全市场复测","aliases":["三道防线","阈值邻域","样本外","全市场复测","验证方法"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-15","outcome":"success","sources":[{"path":"docs/trading analysis/2026-09-15_M4量价配合高抛低吸探索与经验总结.md","sha256":"c76339d09721ed64a1509ad59b8bd91ea33329560d754d1620a73135666f6568"},{"path":"lab/ideas/idea_032.json","sha256":"23f7caeb95ed0ec2ac19e5d45d49f9c7cbff40dc96e5a91d6b4affafadd6c2cc"}],"relations":[{"type":"describes","target":"strategy-event-m4-volume-price"},{"type":"related","target":"thread-methodology"},{"type":"related","target":"thread-momentum-reversal"},{"type":"related","target":"seed-heavy-volume-down-bounce"},{"type":"verified_by","target":"principle-b1-pool-boundary"}]}
+{"id":"lesson-validation-three-defenses","type":"lesson","title":"验证三道防线：邻域扫描 / 样本外 / 全市场复测","aliases":["三道防线","阈值邻域","样本外","全市场复测","验证方法"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-15","outcome":"success","sources":[{"path":"lab/ideas/idea_032.json","sha256":"23f7caeb95ed0ec2ac19e5d45d49f9c7cbff40dc96e5a91d6b4affafadd6c2cc"}],"relations":[{"type":"describes","target":"strategy-event-m4-volume-price"},{"type":"related","target":"thread-methodology"},{"type":"related","target":"thread-momentum-reversal"},{"type":"related","target":"seed-heavy-volume-down-bounce"},{"type":"verified_by","target":"principle-b1-pool-boundary"}]}
 ---
 
 # 验证三道防线：邻域扫描 / 样本外 / 全市场复测
@@ -8,7 +8,7 @@
 
 **一个信号能骗你三次**：N2（乖离+地量）短窗曾拿到 +109%/t=2.84 的"惊人大发现"，三道防线逐一拆穿——①阈值邻域扫描（尖峰不是平台）、②样本外分段（不降反升才算可外推）、③全市场复测（标注适用边界）。M4 量价配合在同一套防线下全过，才落地为 validated（[strategy-event-m4-volume-price](../strategies/strategy-event-m4-volume-price.md)）。正面方法，是对 [lesson-volume-filter-no-increment](../lessons/lesson-volume-filter-no-increment.md)（t=17.65 假显著事故）的方法学补全。
 
-## 上游证据（[M4 探索总结](../../docs/trading%20analysis/2026-09-15_M4量价配合高抛低吸探索与经验总结.md)）
+## 上游证据（M4 探索总结）
 
 **防线①阈值敏感性——尖峰 vs 平台：**
 - N2 短窗 +109%/t=2.84，一度以为更优；邻域扫描相邻参数仅 +7.5%~+13.2%——**尖峰非平台**，一测邻域就现形 → idea_035 rejected；
@@ -48,4 +48,4 @@
 
 ## 来源
 
-[M4 探索总结](../../docs/trading%20analysis/2026-09-15_M4量价配合高抛低吸探索与经验总结.md)（阶段 3/4/5） · [idea_032 终审记录](../../lab/ideas/idea_032.json)
+（阶段 3/4/5） · [idea_032 终审记录](../../lab/ideas/idea_032.json)

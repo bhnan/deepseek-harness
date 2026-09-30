@@ -1,5 +1,5 @@
 ---
-{"id":"strategy-event-m4-volume-price","type":"strategy","title":"量价配合高抛低吸（M4，事件驱动）","aliases":["event-m4-volume-price","M4","量价配合","地量抄底","volume_price_bottom_fishing"],"status":"implemented","verdict":"validated","freshness":"fresh","verified_at":"2026-09-14","sources":[{"path":"lab/strategies/event-m4-volume-price/versions/v001/strategy.json","sha256":"dd312c2847b36141de18145de32e9a6b3e94da39a392a00e8fb8b6c0bee2e1e7"},{"path":"lab/ideas/idea_032.json","sha256":"23f7caeb95ed0ec2ac19e5d45d49f9c7cbff40dc96e5a91d6b4affafadd6c2cc"},{"path":"lab/ideas/idea_035.json","sha256":"2050e37fbe067ebd7165560205805f4511116cd39c7b5e91856f0af208dacef5"},{"path":"docs/trading analysis/2026-09-15_M4量价配合高抛低吸探索与经验总结.md","sha256":"c76339d09721ed64a1509ad59b8bd91ea33329560d754d1620a73135666f6568"}],"relations":[{"type":"implements","target":"principle-reversal-over-momentum"},{"type":"related","target":"thread-momentum-reversal"},{"type":"related","target":"lesson-volume-filter-no-increment"},{"type":"related","target":"lesson-validation-three-defenses"},{"type":"related","target":"seed-heavy-volume-down-bounce"}]}
+{"id":"strategy-event-m4-volume-price","type":"strategy","title":"量价配合高抛低吸（M4，事件驱动）","aliases":["event-m4-volume-price","M4","量价配合","地量抄底","volume_price_bottom_fishing"],"status":"implemented","verdict":"validated","freshness":"fresh","verified_at":"2026-09-14","sources":[{"path":"lab/strategies/event-m4-volume-price/versions/v001/strategy.json","sha256":"dd312c2847b36141de18145de32e9a6b3e94da39a392a00e8fb8b6c0bee2e1e7"},{"path":"lab/ideas/idea_032.json","sha256":"23f7caeb95ed0ec2ac19e5d45d49f9c7cbff40dc96e5a91d6b4affafadd6c2cc"},{"path":"lab/ideas/idea_035.json","sha256":"2050e37fbe067ebd7165560205805f4511116cd39c7b5e91856f0af208dacef5"}],"relations":[{"type":"implements","target":"principle-reversal-over-momentum"},{"type":"related","target":"thread-momentum-reversal"},{"type":"related","target":"lesson-volume-filter-no-increment"},{"type":"related","target":"lesson-validation-three-defenses"},{"type":"related","target":"seed-heavy-volume-down-bounce"}]}
 ---
 
 # 量价配合高抛低吸（M4，事件驱动）
@@ -14,9 +14,9 @@
 - 入场（entry）：`return(5) ≤ -5%` 且 `volume_ratio(20) ≤ 0.8` —— 地量抄底
 - 离场（exit）：`return(5) ≥ +3%` 且 `volume_ratio(20) ≥ 1.2` —— 放量确认
 - 参数：`max_positions=10`、`overflow=skip`、`cooldown_days=3`；等权
-- 信号：signal_035 `volume_price_bottom_fishing`；注册 2026-09-14，扫描启用（daily），事件 DSL（[事件框架](../../docs/001-event-driven-rebalance/spec.md)三角色）
+- 信号：signal_035 `volume_price_bottom_fishing`；注册 2026-09-14，扫描启用（daily），事件 DSL（事件框架三角色）
 
-## 证据（[M4 探索总结](../../docs/trading%20analysis/2026-09-15_M4量价配合高抛低吸探索与经验总结.md)，[idea_032 终审](../../lab/ideas/idea_032.json)）
+## 证据（M4 探索总结，[idea_032 终审](../../lab/ideas/idea_032.json)）
 
 | 环节 | 结果 |
 |---|---|
@@ -47,4 +47,4 @@
 
 ## 来源
 
-[strategy.json](../../lab/strategies/event-m4-volume-price/versions/v001/strategy.json) · [idea_032](../../lab/ideas/idea_032.json)（含 2026-09-14 终审） · [M4 探索总结](../../docs/trading%20analysis/2026-09-15_M4量价配合高抛低吸探索与经验总结.md)
+[strategy.json](../../lab/strategies/event-m4-volume-price/versions/v001/strategy.json) · [idea_032](../../lab/ideas/idea_032.json)（含 2026-09-14 终审）

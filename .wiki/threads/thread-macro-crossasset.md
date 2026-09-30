@@ -1,5 +1,5 @@
 ---
-{"id":"thread-macro-crossasset","type":"thread","title":"宏观/跨资产信号线","aliases":["macro","cross-asset","原油","oil","跨资产择时"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-11","sources":[{"path":"lab/ideas/idea_015.json","sha256":"951e8e2f3d559bbf5da80ddd853c3f66c61737d74a6b5d70295fcb897904c352"},{"path":"lab/conclusions/concl_040.json","sha256":"653480596d7deb538f70e2bafa7fbe11bc09ca02b6e85b539b45a72b215f1287"}],"relations":[{"type":"related","target":"topic-market-mechanics-rates"},{"type":"related","target":"thread-methodology"},{"type":"related","target":"lesson-validation-three-defenses"}]}
+{"id":"thread-macro-crossasset","type":"thread","title":"宏观/跨资产信号线","aliases":["macro","cross-asset","原油","oil","跨资产择时","美债","利率机制"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-11","sources":[{"path":"lab/ideas/idea_015.json","sha256":"951e8e2f3d559bbf5da80ddd853c3f66c61737d74a6b5d70295fcb897904c352"},{"path":"lab/conclusions/concl_040.json","sha256":"653480596d7deb538f70e2bafa7fbe11bc09ca02b6e85b539b45a72b215f1287"}],"relations":[{"type":"related","target":"thread-methodology"},{"type":"related","target":"thread-style-rotation"},{"type":"related","target":"thread-value-quality"},{"type":"related","target":"lesson-validation-three-defenses"}]}
 ---
 
 # 宏观/跨资产信号线
@@ -35,9 +35,28 @@
 3. **油链行业配对轮动**：石油石化/煤炭 vs 航空/化工下游的配对轮动——与[板块资金流线](thread-sector-fundflow.md)的板块级框架可复用。
 4. **供给侧/需求侧油价冲击的条件化检验**：区分供给冲击（油价↑+风险偏好↓）与需求冲击（油价↑+风险偏好↑）对 A 股的条件效应。
 
+## 宏观背景机制：美债传导与利率方向（定性）
+
+> 本线唯一跨资产标的是油价；美债/利率是更宏观的**分母机制**。仓库数据体系**不含美债收益率、美元指数、北向资金行情**，以下为**定性判断、无可量化验证源**，引用时须连带此边界。
+
+**美债收益率是 A 股结构市的「分母总闸」**：10Y 收益率↑ = 贴现率↑ = 杀高估值成长（久期最长的最惨），红利/价值相对抗跌；加息预期压制成长、推升防御风格，降息则相反。
+
+五条传导通道：①**贴现率效应**（杀估值，久期长的成长最惨，红利/价值抗跌）；②**中美利差 → 汇率 → 外资**（利差倒挂加深 → 人民币承压 → 外资流出倾向）；③**全球风险偏好**（实际利率↑ → 风险资产折价）；④**国内政策空间**（利差倒挂约束央行降息，分母端底部被动抬升）；⑤**成因决定方向**（加息预期型↑=利空；通胀预期型↑=利好资源；"坏降息"未必利好股市）。
+
+| 维度 | 加息（资金成本↑） | 降息（资金成本↓） |
+|---|---|---|
+| 估值 | 杀估值 | 修复估值 |
+| 风格 | 红利/防御占优 | 成长领涨 |
+| 汇率/外资 | 美元强、人民币承压 | 美元弱、人民币企稳 |
+| 国内政策空间 | 被压缩 | 被打开 |
+| A 股整体 | 指数承压、结构分化 | 全面修复、进攻风格 |
+
+**2026-09 结构市切片（定性）**：内稳外紧、风格高切换、重心下移（加息预期 + 地缘推升油价 + 程序化交易监管收紧）；9 月正收益为国防军工/银行/农林牧渔/通信/公用事业（红利与防御抗跌），跌幅居前为有色/计算机/煤炭/电子/基础化工/电力设备——**成长与资源两头挨打**。AI 高估值（电子 PE(TTM) 76.5、计算机 47.2）定价靠"预期"而非"业绩"；前瞻：**分母被锁死（美债高企→降息概率低）+ 分子缺兑现** → 难现趋势性高增长，资金偏向"抗贴现率 + 有现金流"方向，下一波需"分母转松"或"分子兑现"至少一条真实落地。
+
 ## 相关
 
-- [市场机制：美债传导与利率方向](../topics/topic-market-mechanics-rates.md)（宏观背景机制页——油价是本线唯一跨资产标的，美债/利率是更宏观的分母机制）
+- [风格轮动与在役策略线](thread-style-rotation.md)（regime 驱动风格切换，本节是其宏观背景机制）
+- [估值与基本面质量线](thread-value-quality.md)（利率方向决定估值因子的分母逻辑）
 - [方法论与护栏线](thread-methodology.md)（跨资产检验同样适用仓库护栏：非重叠采样防 t 值虚高、子样本一致性）
 
 ## 来源

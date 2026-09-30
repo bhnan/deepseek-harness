@@ -39,15 +39,14 @@
 ## topics/ 工作流与机制页
 
 - [Agent 工作流：消化与可行性讨论](topics/topic-agent-workflows.md)（本 Wiki 的两条标准用法）
-- [市场机制：美债传导与利率方向](topics/topic-market-mechanics-rates.md)（宏观机制；2026-09 复盘与 AI 展望消化）
 - [无训练量化方法候选池（QuantML 评估）](topics/topic-quantml-trainingfree-candidates.md)（102 个无训练方法分级 + 六条元规律 + 候选落地总账；B 级 8 项已测 6 项）
 - [评估记录对账档案（eval↔run 审计）](topics/topic-eval-run-ledger.md)（首批 12 份 evaluations 合并对账 + run 快照记录事故审计 + 空文件披露；2026-08-17~09-02）
 
-> 开发侧知识（工具/管道/看板交付记录）已移入独立开发 Wiki：[.devwiki/](../.devwiki/index.md)；docs/ 需求链（`001-event-driven-rebalance`、`backtest-tools`、`data-access`、`plans/` 组合台账等）由 .devwiki 各 topic 页消化，本 Wiki 侧以 [工作流页](topics/topic-agent-workflows.md) 作委托指针。
+> 开发侧知识（工具/管道/看板交付记录）在独立开发 Wiki：[.devwiki/](../.devwiki/index.md)。本 Wiki 只收策略研究侧知识（来源限 `lab/` 生命周期对象），不挂开发侧文档作为来源。
 
 ## 阅读路径建议
 
 - 新接手的 Agent：[purpose](purpose.md) → [overview 地图](overview.md) → 两条主线（小市值、动量反转）→ [工作流页](topics/topic-agent-workflows.md)
 - 提新 idea 前：[工作流 B](topics/topic-agent-workflows.md) → 规律 6 页 → 教训「可迁移规则」清单 → 查重 strategies/
 - 快速查证某结论出处：从教训/策略页 frontmatter 的 sources 指纹直达 lab 原始 JSON
-- 要用仓库工具（取数/回测/组合/事件策略）或查交付记录：见开发 Wiki（[.devwiki/](../.devwiki/index.md)）；需求文档在 [docs/](../docs/README.md) 按需求分目录（intent → spec → plan → change）
+- 要用仓库工具（取数/回测/组合/事件策略）或查交付记录：见开发 Wiki（[.devwiki/](../.devwiki/index.md)）

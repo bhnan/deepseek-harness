@@ -1,5 +1,5 @@
 ---
-{"id":"principle-b1-pool-boundary","type":"principle","title":"B1 池结论边界：偏差声明与外推纪律","aliases":["池子边界"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-13","sources":[{"path":"lab/ideas/idea_014.json","sha256":"ef22ef4c96bc22e82adb0b2dce680a6ce66502e2dece216d21c69c01c801eedc"},{"path":"lab/conclusions/concl_033.json","sha256":"4aac03eb2b9f08ab97f5a3d01749268df4290597a02e2d92461df4e6c3e7150f"},{"path":"docs/trading analysis/2026-09-13_FSCORE短期反转策略验证总结.md","sha256":"a6df5a450ed08fb60fa87c4a82e757b7dee293ee553c27e53a13d569845d7467"}],"relations":[{"type":"verified_by","target":"lesson-b1-pool-survivorship"},{"type":"related","target":"thread-small-cap-size"},{"type":"related","target":"thread-methodology"},{"type":"related","target":"strategy-factor-fscore-reversal"}]}
+{"id":"principle-b1-pool-boundary","type":"principle","title":"B1 池结论边界：偏差声明与外推纪律","aliases":["池子边界"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-13","sources":[{"path":"lab/ideas/idea_014.json","sha256":"ef22ef4c96bc22e82adb0b2dce680a6ce66502e2dece216d21c69c01c801eedc"},{"path":"lab/conclusions/concl_033.json","sha256":"4aac03eb2b9f08ab97f5a3d01749268df4290597a02e2d92461df4e6c3e7150f"}],"relations":[{"type":"verified_by","target":"lesson-b1-pool-survivorship"},{"type":"related","target":"thread-small-cap-size"},{"type":"related","target":"thread-methodology"},{"type":"related","target":"strategy-factor-fscore-reversal"}]}
 ---
 
 # B1 池结论边界：偏差声明与外推纪律
@@ -21,7 +21,7 @@
 
 ## 佐证
 
-[lesson-b1-pool-survivorship](../lessons/lesson-b1-pool-survivorship.md)（含 2026-09-04 知情豁免决策记录）、[concl_041](../../lab/conclusions/concl_041.json)（对照实验有效的前提=同池同参）、[2026-09-13 全市场证伪](../../docs/trading%20analysis/2026-09-13_FSCORE短期反转策略验证总结.md)（池内/池外对照的直接反例）
+[lesson-b1-pool-survivorship](../lessons/lesson-b1-pool-survivorship.md)（含 2026-09-04 知情豁免决策记录）、[concl_041](../../lab/conclusions/concl_041.json)（对照实验有效的前提=同池同参）、2026-09-13 全市场证伪（池内/池外对照的直接反例）
 
 ## 对新 idea 的启发
 
@@ -32,4 +32,4 @@
 
 ## 来源
 
-[idea_014 裁定记录](../../lab/ideas/idea_014.json) / [concl_033](../../lab/conclusions/concl_033.json) / [concl_037](../../lab/conclusions/concl_037.json) / [concl_039](../../lab/conclusions/concl_039.json) / [2026-09-13 全市场证伪](../../docs/trading%20analysis/2026-09-13_FSCORE短期反转策略验证总结.md)
+[idea_014 裁定记录](../../lab/ideas/idea_014.json) / [concl_033](../../lab/conclusions/concl_033.json) / [concl_037](../../lab/conclusions/concl_037.json) / [concl_039](../../lab/conclusions/concl_039.json) / 

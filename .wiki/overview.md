@@ -4,7 +4,7 @@
 
 ## 一眼总览
 
-截至 2026-09-16：**59 条结论（13 validated / 26 rejected / 18 inconclusive / 1 partially_validated / 1 空文件不可读）蒸馏为 6 条主线、13 个策略锚点（10 在役，含 09-14 注册的 M4 与 09-16 注册的 3 个 B1 限定策略）、11 条教训、6 条规律、2 个开放种子、1 个外部候选池页**。docs/ 侧：QuantML 无训练方法评估已消化为候选池页（B 级 8 项已测 6 项，3 个策略落地注册）；4 个工具/交付 topic 页已移入独立开发 Wiki（[.devwiki](../.devwiki/index.md)）。
+截至 2026-09-16：**59 条结论（13 validated / 26 rejected / 18 inconclusive / 1 partially_validated / 1 空文件不可读）蒸馏为 6 条主线、13 个策略锚点（10 在役，含 09-14 注册的 M4 与 09-16 注册的 3 个 B1 限定策略）、11 条教训、6 条规律、2 个开放种子、1 个外部候选池页**。候选池页：QuantML 无训练方法评估已消化（B 级 8 项已测 6 项，3 个策略落地注册）；开发侧交付页在独立开发 Wiki（[.devwiki](../.devwiki/index.md)）。
 
 一句话版本：**A 股 B1 池当前已验证的三个强效应是「小盘溢价」（t>4.3 六配置，长期持有有效、短期 regime 主导）、「短期反转（周频，质量过滤增强）」（t=2.2~3.4，但仅限 B1 池——全市场推广 2026-09-13 已被证伪）与「隔夜动量 5 日」（长窗 t=3.67，B1 限定，2026-09-16 注册）**；长窗动量全家族、纯估值/质量单因子、板块资金流延续、缩量/量价增强类全部被否；在役的风格轮动策略群证据最薄（verdict 全部 pending）。
 
@@ -76,9 +76,9 @@ ETF 双动量 (Sharpe 0.44, 未走完生命周期) ── 候选：板块落地�
 - 要验证/回写 → [Agent 工作流 A](topics/topic-agent-workflows.md)
 - 只想快速查「某个想法死过没有」 → 视图二失败模式表 → 命中则读对应教训页的「可迁移规则」
 
-## 机制页与候选池（docs/ 消化）
+## 机制、候选池与证据档案
 
-- 机制：[美债传导与利率方向](topics/topic-market-mechanics-rates.md)（五通道 + 加息/降息对照 + AI 高估值现状）
+- 宏观机制：[宏观/跨资产信号线](threads/thread-macro-crossasset.md) 的「宏观背景机制」节（美债五通道 + 加息/降息对照 + AI 高估值现状，**定性、无量化源**）
 - 候选池：[无训练量化方法候选池（QuantML 评估）](topics/topic-quantml-trainingfree-candidates.md)（A/B/C/D 分级 + 六条元规律 + 候选落地总账：B 级 8 项已测 6 项）
 - 证据档案：[评估记录对账档案（eval↔run 审计）](topics/topic-eval-run-ledger.md)（12 份 evaluations ↔ 实验 ↔ 结论对账；run 快照记录事故审计：exp_005/008/009/011 口径漂移与 run id 撞号）
 

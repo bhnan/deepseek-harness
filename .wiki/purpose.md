@@ -1,6 +1,6 @@
 # Wiki purpose
 
-本 Wiki 是 A 股量化研究仓库（trading）的**策略知识网络**：把 `lab/` 生命周期对象（Idea → Signal → Experiment → Run → Evaluation → Conclusion）与 `docs/` 设计文档中沉淀的策略、成功/失败经验、跨策略规律，组织成**以关系为主体的可检索知识库**。
+本 Wiki 是 A 股量化研究仓库（trading）的**策略知识网络**：把 `lab/` 生命周期对象（Idea → Signal → Experiment → Run → Evaluation → Conclusion）中沉淀的策略、成功/失败经验、跨策略规律，组织成**以关系为主体的可检索知识库**。来源辖区只有 `lab/` + `README.md`——开发侧文档归独立开发 Wiki [.devwiki](../.devwiki/index.md)。
 
 核心主张：孤立的事实卡片没有价值——每条经验都要写明「从哪些证据来（上游）、改变了哪些后续决策（下游）」，Agent 提新 idea 时沿关系游走，才能避开已死路径、复用已验证成分。
 

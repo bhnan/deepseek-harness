@@ -1,5 +1,5 @@
 ---
-{"id":"thread-small-cap-size","type":"thread","title":"小市值/规模因子线","aliases":["size factor","小盘溢价","idea_014"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-13","sources":[{"path":"lab/ideas/idea_014.json","sha256":"ef22ef4c96bc22e82adb0b2dce680a6ce66502e2dece216d21c69c01c801eedc"},{"path":"lab/conclusions/concl_033.json","sha256":"4aac03eb2b9f08ab97f5a3d01749268df4290597a02e2d92461df4e6c3e7150f"},{"path":"lab/conclusions/concl_038.json","sha256":"953f8b324ae0b3b2409d22edc6ffea674f1578b6cde50b26f76bf695ee03f7a7"},{"path":"lab/conclusions/concl_039.json","sha256":"ec2a9d729d0e02176e22c2ac009c2c0587bb5b4c00be1563ca203986e178526d"},{"path":"lab/conclusions/concl_036.json","sha256":"14cd56972bdb1bb67bc5602dbb9f4f487f5a98ae219af019e3cd909f19ed683a"},{"path":"lab/strategies/index.json","sha256":"5575741caeba953f4b2b0265a4382d7527adece322bb8573ee55cab8895c54df"},{"path":"docs/trading analysis/2026-09-13_小盘因子经验总结.md","sha256":"c205f4686e1a1afec7165f178973fc8d7a874b0e832f0276a848ea883993553b"},{"path":"lab/conclusions/concl_050.json","sha256":"d0c9e3e90d03f33b7e203350c93850e394279e333bffc38b3233a4d5e4139e19"},{"path":"lab/conclusions/concl_053.json","sha256":"4d34a2e3d9970129554c050390530e0ac7dd3f1f50deca60f4eddbc40527bae3"}],"relations":[{"type":"describes","target":"strategy-factor-small-cap-pure"},{"type":"describes","target":"strategy-factor-small-cap-top10"},{"type":"describes","target":"strategy-factor-small-cap-fscore4"},{"type":"describes","target":"lesson-attribution-before-conclusion"},{"type":"related","target":"principle-size-dominance-orthogonality"},{"type":"related","target":"thread-value-quality"}]}
+{"id":"thread-small-cap-size","type":"thread","title":"小市值/规模因子线","aliases":["size factor","小盘溢价","idea_014"],"status":"accepted","freshness":"fresh","verified_at":"2026-09-13","sources":[{"path":"lab/ideas/idea_014.json","sha256":"ef22ef4c96bc22e82adb0b2dce680a6ce66502e2dece216d21c69c01c801eedc"},{"path":"lab/conclusions/concl_033.json","sha256":"4aac03eb2b9f08ab97f5a3d01749268df4290597a02e2d92461df4e6c3e7150f"},{"path":"lab/conclusions/concl_038.json","sha256":"953f8b324ae0b3b2409d22edc6ffea674f1578b6cde50b26f76bf695ee03f7a7"},{"path":"lab/conclusions/concl_039.json","sha256":"ec2a9d729d0e02176e22c2ac009c2c0587bb5b4c00be1563ca203986e178526d"},{"path":"lab/conclusions/concl_036.json","sha256":"14cd56972bdb1bb67bc5602dbb9f4f487f5a98ae219af019e3cd909f19ed683a"},{"path":"lab/strategies/index.json","sha256":"5575741caeba953f4b2b0265a4382d7527adece322bb8573ee55cab8895c54df"},{"path":"lab/conclusions/concl_050.json","sha256":"d0c9e3e90d03f33b7e203350c93850e394279e333bffc38b3233a4d5e4139e19"},{"path":"lab/conclusions/concl_053.json","sha256":"4d34a2e3d9970129554c050390530e0ac7dd3f1f50deca60f4eddbc40527bae3"}],"relations":[{"type":"describes","target":"strategy-factor-small-cap-pure"},{"type":"describes","target":"strategy-factor-small-cap-top10"},{"type":"describes","target":"strategy-factor-small-cap-fscore4"},{"type":"describes","target":"lesson-attribution-before-conclusion"},{"type":"related","target":"principle-size-dominance-orthogonality"},{"type":"related","target":"thread-value-quality"}]}
 ---
 
 # 小市值/规模因子线
@@ -21,7 +21,7 @@
               → 市值才是亏损池内的有效排序键，「困境反转」不构成独立 alpha（concl_039：亏损过滤为负增量 -26pp）
 2026-09-04  idea_014 裁决定案 validated：6 配置证据链一致；用户决策豁免阶段二全市场验证
 2026-09-04  在役策略注册：factor-small-cap-pure / factor-small-cap-top10 / factor-small-cap-fscore4
-2026-09-13  [小盘因子经验总结](../../docs/trading%20analysis/2026-09-13_小盘因子经验总结.md)（补充实操边界）：
+2026-09-13  小盘因子经验总结（补充实操边界）：
             长期持有是主策略（6.7 年窗口月/季频超额 t≈5.3 极显著）；短期不靠谱（1 年窗口
             三档频率 t≈0.16~0.40 全不显著）；短期涨跌由大盘 regime 驱动而非因子本身；
             频率是噪音（每窗口排序都变），唯一稳定规律是月频≈季频、季频换手最低
@@ -55,4 +55,4 @@
 - [idea_014 小盘溢价](../../lab/ideas/idea_014.json)（含 2026-09-04 裁决定案记录）
 - [concl_033](../../lab/conclusions/concl_033.json) / [concl_038 正交性检验](../../lab/conclusions/concl_038.json) / [concl_039 亏损池内小盘](../../lab/conclusions/concl_039.json) / [concl_036 小盘+PE>0 过滤](../../lab/conclusions/concl_036.json) / [concl_050/053 Amihud 影子](../../lab/conclusions/concl_050.json)
 - [strategies/index.json](../../lab/strategies/index.json)（在役注册与注销记录）
-- [2026-09-13 小盘因子经验总结](../../docs/trading%20analysis/2026-09-13_小盘因子经验总结.md)（长期持有/短期 regime 驱动的实操边界）
+- （长期持有/短期 regime 驱动的实操边界）
